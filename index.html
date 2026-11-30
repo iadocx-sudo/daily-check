@@ -170,6 +170,14 @@ body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 .evlist li{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px dashed var(--line)}
 .evlist li span:first-child{flex:1;min-width:0}
 .evlist .st{font-size:.72rem;color:var(--muted)}
+.shead{display:flex;align-items:baseline;gap:10px;margin-top:16px}.shead h1{margin:0;font-size:1.3rem}.shead .cnt{color:var(--muted);font-size:.85rem}
+.sgrp{margin-top:14px}.stag{display:flex;align-items:center;gap:8px;margin:0;font-size:.95rem;padding:4px 10px;border-radius:8px;color:#fff;background:#6b7280}
+.stag span{margin-left:auto;font-size:.8rem;opacity:.85}
+.t0{background:#c2410c!important;border-color:#c2410c!important;color:#fff!important}.t1{background:#0e7490!important;border-color:#0e7490!important;color:#fff!important}.t2{background:#15803d!important;border-color:#15803d!important;color:#fff!important}.t3{background:#6b7280!important;border-color:#6b7280!important;color:#fff!important}
+.slist{list-style:none;margin:0;padding:0}.slist li{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px dashed var(--line)}
+.slist .stx{flex:1;min-width:0;overflow-wrap:anywhere}.stagbtn{flex:none;width:32px;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--muted)}
+.sbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.sbtn{padding:14px 6px;border-radius:10px;border:1px solid;font-weight:700;font-size:.95rem}
+.sundo{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:.85rem;color:var(--muted)}.sundo .btn{margin-left:auto}
 .ttab{width:100%;border-collapse:collapse;margin-top:14px;font-size:.88rem}
 .ttab th{text-align:left;font-size:.72rem;color:var(--muted);font-weight:700;border-bottom:1px solid var(--line);padding:6px 4px}
 .ttab td{border-bottom:1px dashed var(--line);padding:9px 4px;vertical-align:top;overflow-wrap:anywhere}
@@ -218,6 +226,7 @@ body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
   <div id="main"></div>
   <div id="calview" hidden></div>
   <div id="todoview" hidden></div>
+  <div id="shopview" hidden></div>
 
   <div class="block" id="memoblock">
     <h3>今日のメモ</h3>
@@ -261,6 +270,7 @@ body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 </div>
 <div class="bbar"><div class="in2">
   <button class="bbtn" id="b-cal" data-act="mode-cal">📅 カレンダー</button>
+  <button class="bbtn small" id="b-shop" data-act="mode-shop" aria-label="買い物リスト">🛒</button>
   <button class="bbtn" id="b-todo" data-act="mode-todo">📝 TODO</button>
 </div></div>
 <div class="toast" id="toast" hidden></div>
@@ -272,7 +282,7 @@ const SEED2=[{"id": "asa", "title": "朝の確認チェック", "subtitle": "6:3
 
 (function(){
 "use strict";
-const VER="1.7.0", GOAL=0.8;
+const VER="1.8.0", GOAL=0.8;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=p=>p+Date.now().toString(36).slice(-4)+Math.random().toString(36).slice(2,7);
@@ -293,7 +303,7 @@ let D=LS.get("dc.data",null);
 if(!D||!D.lists){D={lists:{},days:{},tombs:{}};D.lists[SEED.id]=clone(SEED)}
 D.days=D.days||{};D.tombs=D.tombs||{};
 const TSEED=[["免許証更新","更新期限・手続き方法を確認","2026-09-29"],["健康診断","予約・受診日を確定","2026-10-18"],["イヤホンの線","対応内容・期限を確定","2026-10-20"],["まつ毛美容液","購入・確認","2026-10-24"],["催眠術を受けに行く","予約先・日程を確定","2026-10-24"],["余裕の目安金額の再計算","前提（支出・目標・期間）を確定して試算","2026-10-23"],["今のボトムに残り全額を投入するシミュレーション","投入額・時期・シナリオを確定して試算","2026-10-23"],["法人の赤字を給与所得から税引きできないか確認","税理士・制度で可否を確認","2026-10-24"]];
-if(!D.todos){D.todos={};TSEED.forEach((t,i)=>{const id="tseed"+i;if(!D.tombs[id])D.todos[id]={id,text:t[0],due:"",added:t[2],status:"",order:i+1,updated:1}})}
+if(!D.shop)D.shop={};if(!D.todos){D.todos={};TSEED.forEach((t,i)=>{const id="tseed"+i;if(!D.tombs[id])D.todos[id]={id,text:t[0],due:"",added:t[2],status:"",order:i+1,updated:1}})}
 D.settings=D.settings||{};D.tdone=D.tdone||{};
 SEED2.forEach(x=>{if(!D.lists[x.id]&&!D.tombs[x.id])D.lists[x.id]=clone(x)});
 const S={eOpen:new Set(),listId:LS.get("dc.list",null),date:todayStr(),edit:false,editing:null,draft:null,openDet:new Set(),
@@ -352,7 +362,9 @@ function mergeData(R){
   const ST=Object.assign({},R.settings||{});for(const k in (D.settings||{})){const a=D.settings[k],b=ST[k];if(!b||(+a.updated||0)>(+b.updated||0))ST[k]=a}
   const TDN=Object.assign({},R.tdone||{});for(const k in (D.tdone||{})){const a=D.tdone[k],b=TDN[k];if(!b||(+a.updated||0)>(+b.updated||0))TDN[k]=a}
   for(const k in TDN)if(TDN[k].date<addDays(todayStr(),-60))delete TDN[k];
-  D={lists:L,days,tombs:T,todos:TD,settings:ST,tdone:TDN};persist();
+  const SH={};for(const t of [...Object.values(R.shop||{}),...Object.values(D.shop||{})]){if(!t||!t.id||typeof t.text!=="string")continue;const o=SH[t.id];if(!o||(+t.updated||0)>(+o.updated||0))SH[t.id]=t}
+  for(const k in SH)if((T[k]||0)>=(+SH[k].updated||0))delete SH[k];
+  D={lists:L,days,tombs:T,todos:TD,settings:ST,tdone:TDN,shop:SH};persist();
 }
 function stable(o){if(Array.isArray(o))return "["+o.map(stable).join(",")+"]";if(o&&typeof o==="object")return "{"+Object.keys(o).sort().map(k=>JSON.stringify(k)+":"+stable(o[k])).join(",")+"}";return JSON.stringify(o)}
 
@@ -383,7 +395,7 @@ async function sync(){
     const g=await findGist();let before="";
     if(g){const f=g.files[GFILE];let txt=f.content;if(f.truncated)txt=await (await fetch(f.raw_url,{cache:"no-store"})).text();
       before=txt;try{mergeData(JSON.parse(txt))}catch(_){}}
-    const out=stable({app:"daily-check",v:1,lists:D.lists,days:D.days,tombs:D.tombs,todos:D.todos,settings:D.settings,tdone:D.tdone});
+    const out=stable({app:"daily-check",v:1,lists:D.lists,days:D.days,tombs:D.tombs,todos:D.todos,settings:D.settings,tdone:D.tdone,shop:D.shop});
     if(out!==before){
       if(g)await ghFetch("/gists/"+g.id,{method:"PATCH",body:JSON.stringify({files:{[GFILE]:{content:out}}})});
       else{const ng=await ghFetch("/gists",{method:"POST",body:JSON.stringify({description:GDESC,public:false,files:{[GFILE]:{content:out}}})});gh.gist=ng.id;LS.set("dc.gh",gh)}
@@ -569,7 +581,7 @@ const todoArr=()=>Object.values(D.todos||{}).filter(t=>!t.start||t.start<=todayS
 const daysSince=s=>Math.max(0,Math.round((new Date(todayStr()+"T12:00:00")-new Date(s+"T12:00:00"))/864e5));
 const fmtDue=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||"")?(+d.slice(5,7))+"/"+(+d.slice(8,10)):"/";
 const micOK=()=>!!((N&&N.startVoice)||window.SpeechRecognition||window.webkitSpeechRecognition);
-let rec=null;const micId=()=>S.mode==="cal"?"c-input":"t-input",reMic=()=>S.mode==="cal"?renderCal():renderTodo();
+let rec=null;const micId=()=>S.mode==="cal"?"c-input":S.mode==="shop"?"s-input":"t-input",reMic=()=>S.mode==="cal"?renderCal():S.mode==="shop"?renderShop():renderTodo();
 function startMic(){
   if(S.listening){if(rec)try{rec.stop()}catch(e){}return}
   if(N&&N.startVoice){N.startVoice();return}
@@ -669,6 +681,27 @@ async function geminiOps(text){
   }
   throw new Error(last||"Geminiに接続できません");
 }
+const SHOPS=["業務スーパー","100円ショップ","いなげや","その他"];
+function shopGroups(){const g={};Object.values(D.shop||{}).forEach(x=>{const t=SHOPS.includes(x.tag)?x.tag:"その他";(g[t]=g[t]||[]).push(x)});
+  for(const t in g)g[t].sort((a,b)=>(a.order||0)-(b.order||0));
+  return Object.keys(g).sort((a,b)=>Math.min(...g[a].map(x=>x.first||x.order||0))-Math.min(...g[b].map(x=>x.first||x.order||0))).map(t=>[t,g[t]])}
+function renderShop(){
+  const G=shopGroups();let n=0,h=`<div class="shead"><h1>🛒 買い物リスト</h1><span class="cnt">${Object.keys(D.shop||{}).length}件</span></div>`;
+  if(!G.length)h+=`<div class="empty" style="margin-top:14px">買いたい物はまだありません。下に入力して、お店のボタンを押すと追加されます。</div>`;
+  G.forEach(([t,arr])=>{h+=`<section class="sgrp"><h2 class="stag t${SHOPS.indexOf(t)}">${esc(t)}<span>${arr.length}</span></h2><ul class="slist">`+arr.map(x=>`<li><button class="nobox" data-act="s-buy" data-id="${esc(x.id)}" aria-label="${esc(x.text)}を買った">${++n}</button><span class="stx">${esc(x.text)}</span><button class="stagbtn" data-act="s-tag" data-id="${esc(x.id)}" title="お店を変える">⇄</button></li>`).join("")+`</ul></section>`});
+  if(S.sLast)h+=`<div class="sundo">「${esc(S.sLast.text)}」を消しました<button class="btn" data-act="s-undo">戻す</button></div>`;
+  h+=`<div class="tin"><div class="tbox"><textarea id="s-input" placeholder="買いたい物（複数は「、」や改行で区切る）"></textarea></div>${micOK()?`<button class="mic ${S.listening?"on":""}" data-act="t-mic" aria-label="音声入力">🎤</button>`:""}<button class="btn pri tsend" data-act="s-send">送信</button></div>
+  <div class="sbtns">${SHOPS.map((t,i)=>`<button class="sbtn t${i}" data-act="s-send" data-tag="${esc(t)}">${esc(t)}</button>`).join("")}</div>
+  <p class="note" style="margin-top:6px">お店のボタンを押すと、そのお店のタグを付けて追加します。送信だけなら「その他」に入ります。番号を押すと買ったことになり、リストから消えます。⇄でお店を変えられます。</p>`;
+  const keep=$("s-input")?$("s-input").value:"";$("shopview").innerHTML=h;$("s-input").value=keep;
+}
+function sendShop(tag){
+  const el=$("s-input"),text=el.value.trim();if(!text){toast("買いたい物を入力してください");el.focus();return}
+  tag=SHOPS.includes(tag)?tag:"その他";const now=Date.now(),parts=text.split(/[\n、,，・\u3000]+/).map(x=>x.trim()).filter(Boolean);
+  const ex=Object.values(D.shop).filter(x=>x.tag===tag),first=ex.length?Math.min(...ex.map(x=>x.first||x.order||0)):now;
+  parts.forEach((p,i)=>{const id=uid("p");D.shop[id]={id,text:p.slice(0,60),tag,order:now+i,first,updated:now}});
+  el.value="";S.sLast=null;touchTodos();toast(tag+"に"+parts.length+"件追加しました");renderShop();
+}
 async function sendCal(){
   const el=$("c-input"),text=el.value.trim(),t=todayStr(),sel=S.calSel||t;if(!text||S.tBusy)return;
   S.tBusy=true;S.cMsg="";renderCal();let ops,note="";
@@ -695,14 +728,16 @@ function renderMode(){
   const m=S.mode;
   ["main","memoblock","addblock","settings"].forEach(id=>{if(m!=="check")$(id).hidden=true});
   if(m==="check"){$("main").hidden=false;$("settings").hidden=false}
-  $("calview").hidden=m!=="cal";$("todoview").hidden=m!=="todo";
-  $("tabs").hidden=m==="todo";$("progrow").hidden=m!=="check";
+  $("calview").hidden=m!=="cal";$("todoview").hidden=m!=="todo";$("shopview").hidden=m!=="shop";
+  $("tabs").hidden=m==="todo"||m==="shop";$("progrow").hidden=m!=="check";
   const bc=$("b-cal"),bt=$("b-todo");
   bc.textContent=m==="cal"?"✓ チェックに戻る":"📅";bc.classList.toggle("back",m==="cal");bc.classList.toggle("small",m!=="cal");bc.setAttribute("aria-label",m==="cal"?"チェックに戻る":"カレンダー");
-  bt.textContent=m==="todo"?"✓ チェックに戻る":m==="cal"?"📝":"📝 TODO";bt.classList.toggle("back",m==="todo");bt.classList.toggle("small",m==="cal");
+  bt.textContent=m==="todo"?"✓ チェックに戻る":m==="cal"||m==="shop"?"📝":"📝 TODO";bt.classList.toggle("back",m==="todo");bt.classList.toggle("small",m==="cal"||m==="shop");
+  const bs=$("b-shop");bs.textContent=m==="shop"?"✓ チェックに戻る":"🛒";bs.classList.toggle("back",m==="shop");bs.classList.toggle("small",m!=="shop");
 }
 function render(){renderTop();
   if(S.mode==="cal"){renderMode();const ae=document.activeElement;if(!(ae&&ae.id==="c-input")&&!S.tBusy)renderCal();return}
+  if(S.mode==="shop"){renderMode();const ae=document.activeElement;if(!(ae&&ae.id==="s-input"))renderShop();return}
   if(S.mode==="todo"){renderMode();if(!S.tBusy&&document.activeElement&&!/^(te-|g-key)/.test(document.activeElement.id||""))renderTodo();return}
   renderSide();renderMode();if(S.editing)return;const ae=document.activeElement;if(ae&&ae.classList&&$("main").contains(ae)&&(ae.classList.contains("vin")||(S.edit&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)&&ae.type!=="checkbox")))return;renderMain()}
 
@@ -717,7 +752,7 @@ document.addEventListener("change",e=>{
 const vT={};
 function flushV(el){const l=cur();if(!l)return;const id=el.dataset.vitem||(el.dataset.vnote+"~n");clearTimeout(vT[id]);const v=el.value.trim();if((rawV(l.id,id,S.date)||"")!==v)setVal(l.id,id,v)}
 document.addEventListener("input",e=>{const el=e.target;if(!el.dataset||!(el.dataset.vitem||el.dataset.vnote))return;const id=el.dataset.vitem||(el.dataset.vnote+"~n");clearTimeout(vT[id]);vT[id]=setTimeout(()=>{flushV(el);renderTop()},700)});
-document.addEventListener("keydown",e=>{if((e.target.id==="t-input"||e.target.id==="c-input")&&e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();e.target.id==="c-input"?sendCal():sendTodo()}});
+document.addEventListener("keydown",e=>{if(e.target.id==="s-input"&&e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();sendShop("");return}if((e.target.id==="t-input"||e.target.id==="c-input")&&e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();e.target.id==="c-input"?sendCal():sendTodo()}});
 document.addEventListener("toggle",e=>{const eo=e.target.dataset&&e.target.dataset.eo;if(eo){e.target.open?S.eOpen.add(eo):S.eOpen.delete(eo);return}const id=e.target.dataset&&e.target.dataset.det;if(!id)return;e.target.open?S.openDet.add(id):S.openDet.delete(id)},true);
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-act]");if(!b||b.dataset.act==="check")return;
@@ -768,6 +803,11 @@ document.addEventListener("click",e=>{
     case"bk-apply":applyBackup();return;
     case"testnotify":if(N)N.testNotify();return;
     case"mode-cal":S.mode=S.mode==="cal"?"check":"cal";S.calYM=S.date.slice(0,7);S.editing=null;scrollTo(0,0);break;
+    case"mode-shop":S.mode=S.mode==="shop"?"check":"shop";S.editing=null;scrollTo(0,0);break;
+    case"s-send":sendShop(b.dataset.tag||"");return;
+    case"s-buy":{const x=D.shop[b.dataset.id];if(!x)return;S.sLast=Object.assign({},x);D.tombs[x.id]=Date.now();delete D.shop[x.id];touchTodos();renderShop();return}
+    case"s-undo":{const x=S.sLast;if(!x)return;x.updated=Date.now();delete D.tombs[x.id];D.shop[x.id]=x;S.sLast=null;touchTodos();renderShop();return}
+    case"s-tag":{const x=D.shop[b.dataset.id];if(!x)return;const i=SHOPS.indexOf(x.tag);x.tag=SHOPS[(i+1)%SHOPS.length];const ex=Object.values(D.shop).filter(y=>y.tag===x.tag&&y.id!==x.id);x.order=Date.now();x.first=ex.length?Math.min(...ex.map(y=>y.first||y.order||0)):x.order;x.updated=Date.now();touchTodos();renderShop();return}
     case"mode-todo":S.mode=S.mode==="todo"?"check":"todo";S.editing=null;S.tOpen=null;scrollTo(0,0);break;
     case"cal-prev":case"cal-next":{const[y,m]=S.calYM.split("-").map(Number),d=new Date(y,m-1+(a==="cal-next"?1:-1),1);S.calYM=d.getFullYear()+"-"+pad(d.getMonth()+1);break}
     case"cal-day":{const ds=b.dataset.date;if((S.calSel||t)===ds&&ds<=t){S.date=ds;S.mode="check";scrollTo(0,0);break}S.calSel=ds;S.cMsg="";renderCal();return}
