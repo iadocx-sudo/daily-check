@@ -286,7 +286,7 @@ const SEED2=[{"id": "asa", "title": "朝の確認チェック", "subtitle": "6:3
 
 (function(){
 "use strict";
-const VER="1.9.0", GOAL=0.8;
+const VER="1.9.1", GOAL=0.8;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=p=>p+Date.now().toString(36).slice(-4)+Math.random().toString(36).slice(2,7);
@@ -721,7 +721,7 @@ async function geminiOps(text){
     catch(e){clearTimeout(tm);last=e.name==="AbortError"?"Geminiの応答が遅すぎます":"通信エラー";continue}
     clearTimeout(tm);
     if(r.status===404||r.status===429||r.status>=500){last=r.status===429?"Geminiの無料枠の上限です":"Geminiエラー "+r.status;if(LS.get("dc.gmodel3","")===m)LS.set("dc.gmodel3","");continue}
-    if(r.status===400||r.status===401||r.status===403){const j=await r.json().catch(()=>({}));const msg=(j.error&&j.error.message)||"";if(/API key|API_KEY|credential|permission/i.test(msg))throw new Error("APIキーが無効です");last="Geminiエラー "+r.status;continue}
+    if(r.status===400||r.status===401||r.status===403){const j=await r.json().catch(()=>({}));const msg=(j.error&&j.error.message)||"";if(/API key|API_KEY|credential/i.test(msg))throw new Error("APIキーが無効です。期限切れか削除された可能性があります。下の「AIの設定」で新しいキーを入れ直してください");last="Geminiエラー "+r.status;continue}
     if(!r.ok){last="Geminiエラー "+r.status;continue}
     const j=await r.json();
     const txt=((((j.candidates||[])[0]||{}).content||{}).parts||[]).filter(p=>!p.thought).map(p=>p.text||"").join("");
@@ -878,7 +878,10 @@ document.addEventListener("click",e=>{
       for(const id in D.todos)if(!prev[id]){D.tombs[id]=now;delete D.todos[id]}
       for(const id in prev){D.todos[id]=Object.assign({},prev[id],{updated:now});delete D.tombs[id];if(D.tdone[id])D.tdone[id]={text:D.tdone[id].text,date:"",updated:now}}
       S.tHist=S.tHist.slice(i+1);LS.set("dc.thist",S.tHist);S.tMsg="戻しました："+hx.label.split("\n")[0]+(hx.label.includes("\n")?" ほか":"");touchTodos();renderTodo();return}
-    case"g-save":{const v=$("g-key").value.trim();if(!v){toast("キーを入力してください");return}D.settings.gemini={key:v,updated:Date.now()};LS.set("dc.gmodel","");touchTodos();toast("キーを保存しました");renderTodo();return}
+    case"g-save":{const v=$("g-key").value.replace(/\s+/g,"");if(!v){toast("キーを入力してください");return}
+      toast("キーを確認中…");fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",{headers:{"x-goog-api-key":v}}).then(r=>r.json().then(j=>[r.status,j]).catch(()=>[r.status,{}])).then(([st,j])=>{
+        if(st===200){D.settings.gemini={key:v,updated:Date.now()};LS.set("dc.gmodel3","");touchTodos();S.tMsg="";toast("キーを保存しました（動作確認OK）");renderTodo()}
+        else toast("このキーは使えません（"+st+"）。AI Studioで作り直したキーを入れてください")}).catch(()=>toast("通信エラーで確認できませんでした。もう一度押してください"));return}
     case"g-clear":D.settings.gemini={key:"",updated:Date.now()};touchTodos();toast("キーを消しました");renderTodo();return;
     default:return;
   }
