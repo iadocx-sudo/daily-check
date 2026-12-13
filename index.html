@@ -186,6 +186,10 @@ body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 @media (hover:hover){.nobox:hover{background:var(--done);border-color:var(--done);color:var(--surface)}}
 .nobox:active{background:var(--done);border-color:var(--done);color:var(--surface)}
 .ttab td.due{width:4.2em;white-space:nowrap;font-family:var(--f-num);font-size:.85rem}
+.ttab td.pm{width:2.2em;text-align:center;padding:4px 0}
+.pomo{border:none;background:none;font-size:1.05rem;line-height:1;padding:4px;cursor:pointer;opacity:.35;filter:grayscale(1)}
+.pomo.on{opacity:1;filter:none}
+@media (hover:hover){.pomo:hover{opacity:.9;filter:none}}
 .ttab td.due.over{color:var(--danger);font-weight:700}
 .tbox{flex:1;min-width:0;display:flex}
 .mic{flex:none;width:64px;height:64px;border-radius:12px;border:1px solid var(--line);background:var(--surface);font-size:1.7rem;display:grid;place-items:center}
@@ -282,7 +286,7 @@ const SEED2=[{"id": "asa", "title": "朝の確認チェック", "subtitle": "6:3
 
 (function(){
 "use strict";
-const VER="1.8.0", GOAL=0.8;
+const VER="1.9.0", GOAL=0.8;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=p=>p+Date.now().toString(36).slice(-4)+Math.random().toString(36).slice(2,7);
@@ -506,8 +510,55 @@ function buildReport(d){
   const done=Object.values(D.tdone||{}).filter(x=>x.date===d);
   out.push("","■TODO");
   out.push("本日完了："+(done.length?done.map(x=>x.text).join("、"):"なし"));
-  const rem=todoArr();out.push("残り："+(rem.length?rem.map((t,i)=>(i+1)+"."+t.text+(t.due?"（"+fmtDue(t.due)+"まで）":"")).join("　"):"なし"));
+  const rem=todoArr();const pomoLines=pomoReport(d);out.push("残り："+(rem.length?rem.map((t,i)=>(i+1)+"."+t.text+(t.due?"（"+fmtDue(t.due)+"まで）":"")).join("　"):"なし"));
+  out.push(...pomoLines);
   return out.join("\n");
+}
+/* ---------- ポモドーロToDo連携（PCのChrome拡張「ポモドーロToDo」が入っている時だけ動く） ---------- */
+const POMO={on:false,data:null};
+const pomoSend=(type,o)=>window.postMessage(Object.assign({src:"daily-check",type},o||{}),location.origin);
+const pomoLinked=id=>!!(POMO.data&&(POMO.data.links||[]).includes("dc:"+id));
+window.addEventListener("message",e=>{
+  if(e.source!==window||!e.data||e.data.src!=="pomodoro-ext")return;const m=e.data;
+  if(m.type==="hello"||m.type==="data"){POMO.on=true;POMO.data=m.data||null;
+    if(S.mode==="todo"&&!S.tOpen)renderTodo();
+    if(S.showOut&&!S.editing&&$("outbox"))$("outbox").value=buildReport(S.date)}
+  else if(m.type==="added")toast(m.dup?"すでにポモドーロの残タスクにあります":"🍅 ポモドーロの残タスクに追加しました");
+});
+pomoSend("ping");
+function pomoReport(d){
+  const P=POMO.data;if(!P)return[];
+  const ds=new Date(d+"T00:00:00").getTime(),de=ds+864e5,cut=ds+10.5*36e5;
+  const p2=n=>String(n).padStart(2,"0"),hm=t=>{const x=new Date(t);return p2(x.getHours())+":"+p2(x.getMinutes())};
+  const fm=m=>m>=60?Math.floor(m/60)+"時間"+(m%60?m%60+"分":""):m+"分";
+  const st=t=>t.status||(t.done?"done":"none"),MK={done:"✓",partial:"△",none:"✗"};
+  const ss=(P.sessions||[]).filter(s=>s.start>=ds&&s.start<de).sort((a,b)=>a.start-b.start).map(s=>({...s,
+    tasks:(s.tasks||[]).map(t=>({title:t.title,status:st(t)})),
+    extras:(s.extras||[]).map(x=>typeof x==="string"?{title:x,status:"done"}:x)}));
+  const c=P.current&&P.current.start>=ds&&P.current.start<de?P.current:null;
+  const out=["","■ポモドーロ（✓完了 △途中 ✗手つかず ＋予定外）"];
+  if(!ss.length&&!c){out.push("記録なし");return out}
+  const block=(label,list)=>{if(!list.length)return;
+    const tot=list.reduce((a,s)=>a+(s.focusMin||0),0);out.push(`［${label}］計${fm(tot)}・${list.length}回`);
+    const agg=new Map();
+    list.forEach(s=>{
+      const items=[...s.tasks.map(t=>MK[t.status]+t.title),...s.extras.filter(x=>x.status!=="none").map(x=>"＋"+(x.status==="partial"?"△":"")+x.title)];
+      out.push(`・${hm(s.start)}–${hm(s.end)}（${s.focusMin}分）${items.join("、")||"記録なし"}`);
+      const w=[...s.tasks.filter(t=>t.status!=="none").map(t=>({...t,ex:false})),...s.extras.filter(x=>x.status!=="none").map(x=>({...x,ex:true}))];
+      const ws=w.length?w:[{title:"内容未記録",status:"none",ex:false}];
+      ws.forEach(t=>{const e=agg.get(t.title)||{m:0,st:t.status,ex:t.ex};e.m+=(s.focusMin||0)/ws.length;if(t.status==="done")e.st="done";else if(t.status==="partial"&&e.st!=="done")e.st="partial";e.ex=e.ex&&t.ex;agg.set(t.title,e)});
+    });
+    out.push("　内訳："+[...agg].map(([k,e])=>`${k} ${fm(Math.round(e.m))}${e.st==="done"?"（完了）":e.st==="partial"?"（途中）":""}${e.ex?"〔予定外〕":""}`).join("／"));
+  };
+  block("朝 〜10:30",ss.filter(s=>s.start<cut));
+  block("10:30以降（休日・在宅）",ss.filter(s=>s.start>=cut));
+  if(c){
+    const end=c.status==="review"?(c.actualEnd||c.end):c.status==="paused"?c.pausedAt:c.end;
+    const names=(c.tasks||[]).map(t=>t.title);
+    out.push(`※振り返り未記録のポモドーロ：${hm(c.start)}–${hm(end)}（設定${c.plannedMin}分）予定＝${names.join("、")||"なし"}`);
+    if(names.length)out.push("【PDCA時に確認】このうち、終わったもの・途中のもの・手をつけていないものを本人に質問してください");
+  }
+  return out;
 }
 function renderMain(){
   const l=cur(),M=$("main");
@@ -597,11 +648,11 @@ window.__dcToast=m=>toast(m);
 window.__dcVoice=t=>{if(!t)return;const el=$(micId());if(!el)return;el.value=(el.value?el.value.replace(/\s+$/,"")+" ":"")+t;el.focus()};
 function renderTodo(){
   const arr=todoArr(),key=(D.settings.gemini||{}).key||"";
-  let h=`<table class="ttab"><thead><tr><th>No</th><th>TODO</th><th>期限</th><th>状態</th></tr></thead><tbody>`;
-  arr.forEach((t,i)=>{h+=`<tr class="trow" data-act="t-open" data-id="${esc(t.id)}"><td class="no"><button class="nobox" data-act="t-done" data-id="${esc(t.id)}" aria-label="${i+1}番を完了にする">${i+1}</button></td><td>${esc(t.text)}</td><td class="due ${t.due&&t.due<todayStr()?"over":""}">${fmtDue(t.due)}</td><td class="st">${esc(t.status||daysSince(t.added)+"日経過")}</td></tr>`;
-    if(S.tOpen===t.id)h+=`<tr><td colspan="4"><div class="form" style="margin:0"><label>TODO<input class="in" id="te-text" value="${esc(t.text)}"></label><label>期限（空欄なら /）<input class="in" type="date" id="te-due" value="${esc(t.due||"")}"></label><label>状態（空欄なら〇日経過）<input class="in" id="te-st" value="${esc(t.status||"")}"></label>
+  let h=`<table class="ttab"><thead><tr><th>No</th><th>TODO</th><th>期限</th><th>状態</th>${POMO.on?"<th></th>":""}</tr></thead><tbody>`;
+  arr.forEach((t,i)=>{h+=`<tr class="trow" data-act="t-open" data-id="${esc(t.id)}"><td class="no"><button class="nobox" data-act="t-done" data-id="${esc(t.id)}" aria-label="${i+1}番を完了にする">${i+1}</button></td><td>${esc(t.text)}</td><td class="due ${t.due&&t.due<todayStr()?"over":""}">${fmtDue(t.due)}</td><td class="st">${esc(t.status||daysSince(t.added)+"日経過")}</td>${POMO.on?`<td class="pm"><button class="pomo ${pomoLinked(t.id)?"on":""}" data-act="t-pomo" data-id="${esc(t.id)}" title="ポモドーロの残タスクに送る" aria-label="ポモドーロに送る">🍅</button></td>`:""}</tr>`;
+    if(S.tOpen===t.id)h+=`<tr><td colspan="${POMO.on?5:4}"><div class="form" style="margin:0"><label>TODO<input class="in" id="te-text" value="${esc(t.text)}"></label><label>期限（空欄なら /）<input class="in" type="date" id="te-due" value="${esc(t.due||"")}"></label><label>状態（空欄なら〇日経過）<input class="in" id="te-st" value="${esc(t.status||"")}"></label>
       <div class="inl"><button class="btn" data-act="t-up" data-id="${esc(t.id)}" ${i===0?"disabled":""}>↑</button><button class="btn" data-act="t-down" data-id="${esc(t.id)}" ${i===arr.length-1?"disabled":""}>↓</button><span class="spacer"></span><button class="btn del" data-act="t-done" data-id="${esc(t.id)}">完了（消す）</button><button class="btn pri" data-act="t-save" data-id="${esc(t.id)}">保存</button></div></div></td></tr>`});
-  h+=`<tr class="pin"><td class="no">★</td><td>神様の奇跡 3000万円達成</td><td class="due">/</td><td class="st">継続中</td></tr></tbody></table>`;
+  h+=`<tr class="pin"><td class="no">★</td><td>神様の奇跡 3000万円達成</td><td class="due">/</td><td class="st">継続中</td>${POMO.on?"<td></td>":""}</tr></tbody></table>`;
   h+=`<div class="tin"><div class="tbox"><textarea id="t-input" placeholder="例：歯医者の予約 金曜まで　／　3完了"></textarea></div>${micOK()?`<button class="mic ${S.listening?"on":""}" data-act="t-mic" aria-label="音声入力">🎤</button>`:""}<button class="btn pri tsend" data-act="t-send" ${S.tBusy?"disabled":""}>${S.tBusy?"処理中":"送信"}</button></div>`;
   if(S.tMsg)h+=`<div class="tres"><div>${esc(S.tMsg)}</div></div>`;
   if(S.tHist.length)h+=`<div class="thist"><h4>最近の変更（戻すと、それ以降の変更もまとめて戻ります）</h4>`+S.tHist.map((x,i)=>`<div class="hrow"><span class="tm">${esc(x.tm)}</span><span class="lb">${esc(x.label)}</span><button class="btn" data-act="t-undo" data-i="${i}">戻す</button></div>`).join("")+`</div>`;
@@ -814,6 +865,7 @@ document.addEventListener("click",e=>{
     case"cal-open":S.date=S.calSel||t;S.mode="check";scrollTo(0,0);break;
     case"c-send":sendCal();return;
     case"c-del":{const id=b.dataset.id,x=D.todos[id];if(!x)return;if(S.confirm!=="c"+id){S.confirm="c"+id;renderCal();return}pushHist("削除："+x.text,JSON.stringify(D.todos));D.tombs[id]=Date.now();delete D.todos[id];S.confirm=null;touchTodos();renderCal();return}
+    case"t-pomo":{const x=D.todos[b.dataset.id];if(x)pomoSend("add",{id:x.id,text:x.text});return}
     case"t-open":S.tOpen=S.tOpen===b.dataset.id?null:b.dataset.id;renderTodo();return;
     case"t-save":{const x=D.todos[b.dataset.id];if(!x)return;const tx=$("te-text").value.trim();if(!tx){toast("TODOを入れてください");return}
       x.text=tx;x.due=$("te-due").value||"";x.status=$("te-st").value.trim();x.updated=Date.now();S.tOpen=null;touchTodos();toast("保存しました");renderTodo();return}
