@@ -178,6 +178,11 @@ body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 .slist .stx{flex:1;min-width:0;overflow-wrap:anywhere}.stagbtn{flex:none;width:32px;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--muted)}
 .sbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.sbtn{padding:14px 6px;border-radius:10px;border:1px solid;font-weight:700;font-size:.95rem}
 .sundo{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:.85rem;color:var(--muted)}.sundo .btn{margin-left:auto}
+.tcell{display:flex;align-items:flex-start;gap:8px}.tcell .ttx{flex:1;min-width:0}
+.ttx.imp{color:#d32f2f;font-weight:700}
+.impbtn{flex:none;font-size:.68rem;line-height:1;padding:4px 7px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);white-space:nowrap;opacity:.75}
+.impbtn:hover{opacity:1;border-color:#d32f2f;color:#d32f2f}
+.impbtn.on{background:#d32f2f;border-color:#d32f2f;color:#fff;opacity:1}
 .ttab{width:100%;border-collapse:collapse;margin-top:14px;font-size:.88rem}
 .ttab th{text-align:left;font-size:.72rem;color:var(--muted);font-weight:700;border-bottom:1px solid var(--line);padding:6px 4px}
 .ttab td{border-bottom:1px dashed var(--line);padding:9px 4px;vertical-align:top;overflow-wrap:anywhere}
@@ -286,7 +291,7 @@ const SEED2=[{"id": "asa", "title": "朝の確認チェック", "subtitle": "6:3
 
 (function(){
 "use strict";
-const VER="1.9.1", GOAL=0.8;
+const VER="1.9.2", GOAL=0.8;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=p=>p+Date.now().toString(36).slice(-4)+Math.random().toString(36).slice(2,7);
@@ -649,16 +654,16 @@ window.__dcVoice=t=>{if(!t)return;const el=$(micId());if(!el)return;el.value=(el
 function renderTodo(){
   const arr=todoArr(),key=(D.settings.gemini||{}).key||"";
   let h=`<table class="ttab"><thead><tr><th>No</th><th>TODO</th><th>期限</th><th>状態</th>${POMO.on?"<th></th>":""}</tr></thead><tbody>`;
-  arr.forEach((t,i)=>{h+=`<tr class="trow" data-act="t-open" data-id="${esc(t.id)}"><td class="no"><button class="nobox" data-act="t-done" data-id="${esc(t.id)}" aria-label="${i+1}番を完了にする">${i+1}</button></td><td>${esc(t.text)}</td><td class="due ${t.due&&t.due<todayStr()?"over":""}">${fmtDue(t.due)}</td><td class="st">${esc(t.status||daysSince(t.added)+"日経過")}</td>${POMO.on?`<td class="pm"><button class="pomo ${pomoLinked(t.id)?"on":""}" data-act="t-pomo" data-id="${esc(t.id)}" title="ポモドーロの残タスクに送る" aria-label="ポモドーロに送る">🍅</button></td>`:""}</tr>`;
+  arr.forEach((t,i)=>{h+=`<tr class="trow" data-act="t-open" data-id="${esc(t.id)}"><td class="no"><button class="nobox" data-act="t-done" data-id="${esc(t.id)}" aria-label="${i+1}番を完了にする">${i+1}</button></td><td><div class="tcell"><span class="ttx ${t.imp?"imp":""}">${esc(t.text)}</span><button class="impbtn ${t.imp?"on":""}" data-act="t-imp" data-id="${esc(t.id)}" aria-pressed="${!!t.imp}" title="${t.imp?"重要を外す":"重要にする"}">${t.imp?"重要":"＋重要"}</button></div></td><td class="due ${t.due&&t.due<todayStr()?"over":""}">${fmtDue(t.due)}</td><td class="st">${esc(t.status||daysSince(t.added)+"日経過")}</td>${POMO.on?`<td class="pm"><button class="pomo ${pomoLinked(t.id)?"on":""}" data-act="t-pomo" data-id="${esc(t.id)}" title="ポモドーロの残タスクに送る" aria-label="ポモドーロに送る">🍅</button></td>`:""}</tr>`;
     if(S.tOpen===t.id)h+=`<tr><td colspan="${POMO.on?5:4}"><div class="form" style="margin:0"><label>TODO<input class="in" id="te-text" value="${esc(t.text)}"></label><label>期限（空欄なら /）<input class="in" type="date" id="te-due" value="${esc(t.due||"")}"></label><label>状態（空欄なら〇日経過）<input class="in" id="te-st" value="${esc(t.status||"")}"></label>
       <div class="inl"><button class="btn" data-act="t-up" data-id="${esc(t.id)}" ${i===0?"disabled":""}>↑</button><button class="btn" data-act="t-down" data-id="${esc(t.id)}" ${i===arr.length-1?"disabled":""}>↓</button><span class="spacer"></span><button class="btn del" data-act="t-done" data-id="${esc(t.id)}">完了（消す）</button><button class="btn pri" data-act="t-save" data-id="${esc(t.id)}">保存</button></div></div></td></tr>`});
   h+=`<tr class="pin"><td class="no">★</td><td>神様の奇跡 3000万円達成</td><td class="due">/</td><td class="st">継続中</td>${POMO.on?"<td></td>":""}</tr></tbody></table>`;
   h+=`<div class="tin"><div class="tbox"><textarea id="t-input" placeholder="例：歯医者の予約 金曜まで　／　3完了"></textarea></div>${micOK()?`<button class="mic ${S.listening?"on":""}" data-act="t-mic" aria-label="音声入力">🎤</button>`:""}<button class="btn pri tsend" data-act="t-send" ${S.tBusy?"disabled":""}>${S.tBusy?"処理中":"送信"}</button></div>`;
   if(S.tMsg)h+=`<div class="tres"><div>${esc(S.tMsg)}</div></div>`;
   if(S.tHist.length)h+=`<div class="thist"><h4>最近の変更（戻すと、それ以降の変更もまとめて戻ります）</h4>`+S.tHist.map((x,i)=>`<div class="hrow"><span class="tm">${esc(x.tm)}</span><span class="lb">${esc(x.label)}</span><button class="btn" data-act="t-undo" data-i="${i}">戻す</button></div>`).join("")+`</div>`;
-  h+=`<details style="margin:18px 0 0"><summary>AIの設定（Gemini）</summary><div class="form"><label>Gemini APIキー${key?"（設定済み）":""}<input class="in" id="g-key" autocomplete="off" spellcheck="false" placeholder="AIza…" value=""></label>
+  h+=`<details style="margin:18px 0 0"><summary>AIの設定（Gemini）</summary><div class="form"><label>Gemini APIキー${key?"（設定済み）":""}<input class="in" id="g-key" autocomplete="off" spellcheck="false" placeholder="AQ.… または AIza…" value=""></label>
     <div class="inl"><button class="btn pri" data-act="g-save">保存</button>${key?'<button class="btn" data-act="g-clear">キーを消す</button>':""}</div>
-    <div class="note">キーは aistudio.google.com/apikey で作れます。同期しているPC・スマホすべてで使えます。未設定でも「3完了」「追記 ○○」の形なら反映します。</div></div></details>`;
+    <div class="note">キーは aistudio.google.com/apikey で作れます（使えないときは「新しいプロジェクト」でキーを作り直す）。同期しているPC・スマホすべてで使えます。未設定でも「3完了」「追記 ○○」の形なら反映します。</div></div></details>`;
   const keepVal=$("t-input")?$("t-input").value:"";$("todoview").innerHTML=h;$("t-input").value=keepVal;
 }
 function touchTodos(){persist();schedulePush()}
@@ -878,6 +883,7 @@ document.addEventListener("click",e=>{
       for(const id in D.todos)if(!prev[id]){D.tombs[id]=now;delete D.todos[id]}
       for(const id in prev){D.todos[id]=Object.assign({},prev[id],{updated:now});delete D.tombs[id];if(D.tdone[id])D.tdone[id]={text:D.tdone[id].text,date:"",updated:now}}
       S.tHist=S.tHist.slice(i+1);LS.set("dc.thist",S.tHist);S.tMsg="戻しました："+hx.label.split("\n")[0]+(hx.label.includes("\n")?" ほか":"");touchTodos();renderTodo();return}
+    case"t-imp":{const x=D.todos[b.dataset.id];if(!x)return;x.imp=!x.imp;if(!x.imp)delete x.imp;x.updated=Date.now();touchTodos();renderTodo();return}
     case"g-save":{const v=$("g-key").value.replace(/\s+/g,"");if(!v){toast("キーを入力してください");return}
       toast("キーを確認中…");fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",{headers:{"x-goog-api-key":v}}).then(r=>r.json().then(j=>[r.status,j]).catch(()=>[r.status,{}])).then(([st,j])=>{
         if(st===200){D.settings.gemini={key:v,updated:Date.now()};LS.set("dc.gmodel3","");touchTodos();S.tMsg="";toast("キーを保存しました（動作確認OK）");renderTodo()}
