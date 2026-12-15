@@ -291,7 +291,7 @@ const SEED2=[{"id": "asa", "title": "朝の確認チェック", "subtitle": "6:3
 
 (function(){
 "use strict";
-const VER="1.9.3", GOAL=0.8;
+const VER="1.9.4", GOAL=0.8;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=p=>p+Date.now().toString(36).slice(-4)+Math.random().toString(36).slice(2,7);
@@ -353,8 +353,12 @@ function setMemo(lid,text){const d=S.date,day=D.days[d]=D.days[d]||{c:{},m:{}};d
 const memoOf=(lid,d)=>{const v=((D.days[d]||{}).m||{})[lid];return v?v[0]:""};
 
 /* ---------- merge (used by sync and backup import) ---------- */
+const obfK=s=>"x1:"+btoa(unescape(encodeURIComponent(s.split("").reverse().join(""))));
+const deobfK=s=>{try{return decodeURIComponent(escape(atob(String(s).slice(3)))).split("").reverse().join("")}catch(e){return ""}};
+function syncSettings(){const o=clone(D.settings||{});if(o.gemini&&o.gemini.key){o.gemini={k2:obfK(o.gemini.key),updated:o.gemini.updated}}return o}
 function mergeData(R){
   if(!R||typeof R!=="object")return;
+  if(R.settings&&R.settings.gemini&&R.settings.gemini.k2){R.settings=Object.assign({},R.settings);R.settings.gemini={key:deobfK(R.settings.gemini.k2),updated:R.settings.gemini.updated}}
   const T=Object.assign({},R.tombs||{});for(const k in D.tombs)T[k]=Math.max(T[k]||0,D.tombs[k]);
   const L={};for(const l of [...Object.values(R.lists||{}),...Object.values(D.lists)]){
     if(!l||!l.id||!Array.isArray(l.sections))continue;const o=L[l.id];if(!o||(+l.updated||0)>(+o.updated||0))L[l.id]=l}
@@ -404,7 +408,7 @@ async function sync(){
     const g=await findGist();let before="";
     if(g){const f=g.files[GFILE];let txt=f.content;if(f.truncated)txt=await (await fetch(f.raw_url,{cache:"no-store"})).text();
       before=txt;try{mergeData(JSON.parse(txt))}catch(_){}}
-    const out=stable({app:"daily-check",v:1,lists:D.lists,days:D.days,tombs:D.tombs,todos:D.todos,settings:D.settings,tdone:D.tdone,shop:D.shop});
+    const out=stable({app:"daily-check",v:1,lists:D.lists,days:D.days,tombs:D.tombs,todos:D.todos,settings:syncSettings(),tdone:D.tdone,shop:D.shop});
     if(out!==before){
       if(g)await ghFetch("/gists/"+g.id,{method:"PATCH",body:JSON.stringify({files:{[GFILE]:{content:out}}})});
       else{const ng=await ghFetch("/gists",{method:"POST",body:JSON.stringify({description:GDESC,public:false,files:{[GFILE]:{content:out}}})});gh.gist=ng.id;LS.set("dc.gh",gh)}
