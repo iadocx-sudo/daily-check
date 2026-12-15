@@ -291,7 +291,7 @@ const SEED2=[{"id": "asa", "title": "朝の確認チェック", "subtitle": "6:3
 
 (function(){
 "use strict";
-const VER="1.9.2", GOAL=0.8;
+const VER="1.9.3", GOAL=0.8;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=p=>p+Date.now().toString(36).slice(-4)+Math.random().toString(36).slice(2,7);
@@ -536,22 +536,27 @@ function pomoReport(d){
   const ds=new Date(d+"T00:00:00").getTime(),de=ds+864e5,cut=ds+10.5*36e5;
   const p2=n=>String(n).padStart(2,"0"),hm=t=>{const x=new Date(t);return p2(x.getHours())+":"+p2(x.getMinutes())};
   const fm=m=>m>=60?Math.floor(m/60)+"時間"+(m%60?m%60+"分":""):m+"分";
-  const st=t=>t.status||(t.done?"done":"none"),MK={done:"✓",partial:"△",none:"✗"};
+  const st=t=>t.status||(t.done?"done":"none"),MK={done:"✓",partial:"△",untouched:"○",none:"✗"},isW=t=>t.status==="done"||t.status==="partial";
   const ss=(P.sessions||[]).filter(s=>s.start>=ds&&s.start<de).sort((a,b)=>a.start-b.start).map(s=>({...s,
-    tasks:(s.tasks||[]).map(t=>({title:t.title,status:st(t)})),
+    tasks:(s.tasks||[]).map(t=>({...t,status:st(t)})),
     extras:(s.extras||[]).map(x=>typeof x==="string"?{title:x,status:"done"}:x)}));
   const c=P.current&&P.current.start>=ds&&P.current.start<de?P.current:null;
-  const out=["","■ポモドーロ（✓完了 △途中 ✗手つかず ＋予定外）"];
+  const out=["","■ポモドーロ（✓完了 △途中 ○手つかず ✗外した ＋予定外）"];
   if(!ss.length&&!c){out.push("記録なし");return out}
   const block=(label,list)=>{if(!list.length)return;
     const tot=list.reduce((a,s)=>a+(s.focusMin||0),0);out.push(`［${label}］計${fm(tot)}・${list.length}回`);
     const agg=new Map();
     list.forEach(s=>{
-      const items=[...s.tasks.map(t=>MK[t.status]+t.title),...s.extras.filter(x=>x.status!=="none").map(x=>"＋"+(x.status==="partial"?"△":"")+x.title)];
+      const nm=t=>typeof t.min==="number"&&isW(t)?` ${Math.round(t.min)}分`:"";
+      const items=[...s.tasks.map(t=>MK[t.status]+t.title+nm(t)),...s.extras.filter(isW).map(x=>"＋"+(x.status==="partial"?"△":"")+x.title+nm(x))];
+      if(s.unassigned>0)items.push(`未割当 ${Math.round(s.unassigned)}分`);
       out.push(`・${hm(s.start)}–${hm(s.end)}（${s.focusMin}分）${items.join("、")||"記録なし"}`);
-      const w=[...s.tasks.filter(t=>t.status!=="none").map(t=>({...t,ex:false})),...s.extras.filter(x=>x.status!=="none").map(x=>({...x,ex:true}))];
-      const ws=w.length?w:[{title:"内容未記録",status:"none",ex:false}];
-      ws.forEach(t=>{const e=agg.get(t.title)||{m:0,st:t.status,ex:t.ex};e.m+=(s.focusMin||0)/ws.length;if(t.status==="done")e.st="done";else if(t.status==="partial"&&e.st!=="done")e.st="partial";e.ex=e.ex&&t.ex;agg.set(t.title,e)});
+      const w=[...s.tasks.filter(isW).map(t=>({...t,ex:false})),...s.extras.filter(isW).map(x=>({...x,ex:true}))];
+      const nw=[...s.tasks,...s.extras].some(t=>typeof t.min==="number");
+      let ws=w.map(t=>({...t,sh:nw?(t.min||0):(s.focusMin||0)/w.length}));
+      if(nw&&s.unassigned>0)ws.push({title:"未割当",status:"none",ex:false,sh:s.unassigned});
+      if(!ws.length)ws=[{title:"未割当",status:"none",ex:false,sh:s.focusMin||0}];
+      ws.forEach(t=>{const e=agg.get(t.title)||{m:0,st:t.status,ex:t.ex};e.m+=t.sh;if(t.status==="done")e.st="done";else if(t.status==="partial"&&e.st!=="done")e.st="partial";e.ex=e.ex&&t.ex;agg.set(t.title,e)});
     });
     out.push("　内訳："+[...agg].map(([k,e])=>`${k} ${fm(Math.round(e.m))}${e.st==="done"?"（完了）":e.st==="partial"?"（途中）":""}${e.ex?"〔予定外〕":""}`).join("／"));
   };
