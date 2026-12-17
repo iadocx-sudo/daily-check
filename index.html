@@ -211,7 +211,8 @@ body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 .ttab td.st{width:5.5em;font-size:.78rem;color:var(--muted);white-space:nowrap}
 .ttab tr.trow{cursor:pointer}
 .ttab tr.pin td{color:var(--star);font-weight:700}
-.tin{display:flex;gap:8px;align-items:flex-start;margin-top:16px}
+.tin{display:flex;gap:8px;align-items:flex-start;margin-top:16px;position:relative}
+@media (hover:hover) and (pointer:fine){.tin{margin-bottom:16px}.tin::after{content:"Enter×2で送信";position:absolute;right:0;bottom:-18px;font-size:.7rem;color:var(--muted);white-space:nowrap}}
 .tin textarea{flex:1;min-width:0;height:64px;min-height:64px;resize:vertical;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
 .tres{margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--accent-soft);font-size:.85rem;display:flex;gap:8px;align-items:flex-start}
 .tres div{flex:1;min-width:0;white-space:pre-wrap}
@@ -291,7 +292,7 @@ const SEED2=[{"id": "asa", "title": "朝の確認チェック", "subtitle": "6:3
 
 (function(){
 "use strict";
-const VER="1.9.4", GOAL=0.8;
+const VER="1.9.5", GOAL=0.8;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=p=>p+Date.now().toString(36).slice(-4)+Math.random().toString(36).slice(2,7);
@@ -817,7 +818,12 @@ document.addEventListener("change",e=>{
 const vT={};
 function flushV(el){const l=cur();if(!l)return;const id=el.dataset.vitem||(el.dataset.vnote+"~n");clearTimeout(vT[id]);const v=el.value.trim();if((rawV(l.id,id,S.date)||"")!==v)setVal(l.id,id,v)}
 document.addEventListener("input",e=>{const el=e.target;if(!el.dataset||!(el.dataset.vitem||el.dataset.vnote))return;const id=el.dataset.vitem||(el.dataset.vnote+"~n");clearTimeout(vT[id]);vT[id]=setTimeout(()=>{flushV(el);renderTop()},700)});
-document.addEventListener("keydown",e=>{if(e.target.id==="s-input"&&e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();sendShop("");return}if((e.target.id==="t-input"||e.target.id==="c-input")&&e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();e.target.id==="c-input"?sendCal():sendTodo()}});
+document.addEventListener("keydown",e=>{const el=e.target,id=el&&el.id;
+  if((id==="t-input"||id==="c-input"||id==="s-input")&&e.key==="Enter"&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.isComposing&&e.keyCode!==229){
+    const v=el.value,p=el.selectionStart;
+    if(p===el.selectionEnd&&p>0&&v[p-1]==="\n"&&v.trim()){e.preventDefault();el.value=(v.slice(0,p-1)+v.slice(p)).replace(/\s+$/,"");id==="s-input"?sendShop(""):id==="c-input"?sendCal():sendTodo();return}
+  }
+  if(e.target.id==="s-input"&&e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();sendShop("");return}if((e.target.id==="t-input"||e.target.id==="c-input")&&e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();e.target.id==="c-input"?sendCal():sendTodo()}});
 document.addEventListener("toggle",e=>{const eo=e.target.dataset&&e.target.dataset.eo;if(eo){e.target.open?S.eOpen.add(eo):S.eOpen.delete(eo);return}const id=e.target.dataset&&e.target.dataset.det;if(!id)return;e.target.open?S.openDet.add(id):S.openDet.delete(id)},true);
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-act]");if(!b||b.dataset.act==="check")return;
