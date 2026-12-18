@@ -292,7 +292,7 @@ const SEED2=[{"id": "asa", "title": "朝の確認チェック", "subtitle": "6:3
 
 (function(){
 "use strict";
-const VER="1.9.5", GOAL=0.8;
+const VER="1.9.6", GOAL=0.8;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=p=>p+Date.now().toString(36).slice(-4)+Math.random().toString(36).slice(2,7);
@@ -534,7 +534,26 @@ window.addEventListener("message",e=>{
     if(S.mode==="todo"&&!S.tOpen)renderTodo();
     if(S.showOut&&!S.editing&&$("outbox"))$("outbox").value=buildReport(S.date)}
   else if(m.type==="added")toast(m.dup?"すでにポモドーロの残タスクにあります":"🍅 ポモドーロの残タスクに追加しました");
+  if(m.type==="hello"&&m.empty)pomoRestore();
+  if(m.type==="backup"&&m.data)pomoBackup(m.data);
+  if(m.type==="restored")toast("🍅 ポモドーロのデータをバックアップから復元しました");
 });
+/* ポモドーロのデータを同じGistの別ファイルにバックアップ（拡張を入れ直しても毎日チェックを開けば自動で戻る） */
+const PFILE="pomodoro-backup.json";let pbT=null,pbLast=0,pbData=null,pbBusy=false;
+function pomoBackup(data){pbData=data;clearTimeout(pbT);pbT=setTimeout(pomoPush,Math.max(2000,60000-(Date.now()-pbLast)))}
+async function pomoPush(){
+  if(!gh.token||!pbData||pbBusy)return;pbBusy=true;
+  try{const g=await findGist();if(!g)return;const data=pbData;pbData=null;
+    await ghFetch("/gists/"+g.id,{method:"PATCH",body:JSON.stringify({files:{[PFILE]:{content:JSON.stringify(data)}}})});
+    pbLast=Date.now();pomoSend("backedUp",{tm:pbLast})}
+  catch(e){}finally{pbBusy=false}
+}
+async function pomoRestore(){
+  if(!gh.token)return;
+  try{const g=await findGist();const f=g&&g.files&&g.files[PFILE];if(!f)return;
+    let txt=f.content;if(f.truncated)txt=await (await fetch(f.raw_url,{cache:"no-store"})).text();
+    pomoSend("restore",{data:JSON.parse(txt)})}catch(e){}
+}
 pomoSend("ping");
 function pomoReport(d){
   const P=POMO.data;if(!P)return[];
