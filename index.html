@@ -292,7 +292,7 @@ const SEED2=[{"id": "asa", "title": "朝の確認チェック", "subtitle": "6:3
 
 (function(){
 "use strict";
-const VER="1.9.7", GOAL=0.8;
+const VER="1.9.8", GOAL=0.8;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=p=>p+Date.now().toString(36).slice(-4)+Math.random().toString(36).slice(2,7);
@@ -535,6 +535,7 @@ window.addEventListener("message",e=>{
     if(S.showOut&&!S.editing&&$("outbox"))$("outbox").value=buildReport(S.date)}
   else if(m.type==="added")toast(m.dup?"すでにポモドーロの残タスクにあります":"🍅 ポモドーロの残タスクに追加しました");
   if(m.type==="hello"&&m.empty)pomoRestore();
+  if(m.type==="hello"){const k=(D.settings.gemini||{}).key;if(k)pomoSend("gemini",{key:k})}
   if(m.type==="backup"&&m.data)pomoBackup(m.data);
   if(m.type==="restored")toast("🍅 ポモドーロのデータをバックアップから復元しました");
 });
