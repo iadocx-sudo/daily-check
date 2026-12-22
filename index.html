@@ -216,6 +216,8 @@ body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 .tin textarea{flex:1;min-width:0;height:64px;min-height:64px;resize:vertical;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
 .tres{margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--accent-soft);font-size:.85rem;display:flex;gap:8px;align-items:flex-start}
 .tres div{flex:1;min-width:0;white-space:pre-wrap}
+.wseg{display:flex;gap:6px;margin-top:14px}.wseg button{flex:1;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--muted);font-weight:700}.wseg button.on{background:var(--accent);border-color:var(--accent);color:var(--onacc)}
+.ttab td.st.late{color:#d32f2f;font-weight:700}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:.85rem;z-index:20;max-width:calc(100% - 32px)}
 </style>
 </head>
@@ -292,7 +294,7 @@ const SEED2=[{"id": "asa", "title": "朝の確認チェック", "subtitle": "6:3
 
 (function(){
 "use strict";
-const VER="1.9.8", GOAL=0.8;
+const VER="1.10.0", GOAL=0.8;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=p=>p+Date.now().toString(36).slice(-4)+Math.random().toString(36).slice(2,7);
@@ -682,8 +684,9 @@ function startMic(){
 window.__dcToast=m=>toast(m);
 window.__dcVoice=t=>{if(!t)return;const el=$(micId());if(!el)return;el.value=(el.value?el.value.replace(/\s+$/,"")+" ":"")+t;el.focus()};
 function renderTodo(){
+  if(S.tWork)return renderWork();
   const arr=todoArr(),key=(D.settings.gemini||{}).key||"";
-  let h=`<table class="ttab"><thead><tr><th>No</th><th>TODO</th><th>期限</th><th>状態</th>${POMO.on?"<th></th>":""}</tr></thead><tbody>`;
+  let h=wSeg()+`<table class="ttab"><thead><tr><th>No</th><th>TODO</th><th>期限</th><th>状態</th>${POMO.on?"<th></th>":""}</tr></thead><tbody>`;
   arr.forEach((t,i)=>{h+=`<tr class="trow" data-act="t-open" data-id="${esc(t.id)}"><td class="no"><button class="nobox" data-act="t-done" data-id="${esc(t.id)}" aria-label="${i+1}番を完了にする">${i+1}</button></td><td><div class="tcell"><span class="ttx ${t.imp?"imp":""}">${esc(t.text)}</span><button class="impbtn ${t.imp?"on":""}" data-act="t-imp" data-id="${esc(t.id)}" aria-pressed="${!!t.imp}" title="${t.imp?"重要を外す":"重要にする"}">${t.imp?"重要":"＋重要"}</button></div></td><td class="due ${t.due&&t.due<todayStr()?"over":""}">${fmtDue(t.due)}</td><td class="st">${esc(t.status||daysSince(t.added)+"日経過")}</td>${POMO.on?`<td class="pm"><button class="pomo ${pomoLinked(t.id)?"on":""}" data-act="t-pomo" data-id="${esc(t.id)}" title="ポモドーロの残タスクに送る" aria-label="ポモドーロに送る">🍅</button></td>`:""}</tr>`;
     if(S.tOpen===t.id)h+=`<tr><td colspan="${POMO.on?5:4}"><div class="form" style="margin:0"><label>TODO<input class="in" id="te-text" value="${esc(t.text)}"></label><label>期限（空欄なら /）<input class="in" type="date" id="te-due" value="${esc(t.due||"")}"></label><label>状態（空欄なら〇日経過）<input class="in" id="te-st" value="${esc(t.status||"")}"></label>
       <div class="inl"><button class="btn" data-act="t-up" data-id="${esc(t.id)}" ${i===0?"disabled":""}>↑</button><button class="btn" data-act="t-down" data-id="${esc(t.id)}" ${i===arr.length-1?"disabled":""}>↓</button><span class="spacer"></span><button class="btn del" data-act="t-done" data-id="${esc(t.id)}">完了（消す）</button><button class="btn pri" data-act="t-save" data-id="${esc(t.id)}">保存</button></div></div></td></tr>`});
@@ -800,6 +803,7 @@ async function sendCal(){
   finally{S.tBusy=false;renderCal()}
 }
 async function sendTodo(){
+  if(S.tWork)return sendWork();
   const el=$("t-input"),text=el.value.trim();if(!text||S.tBusy)return;
   S.tBusy=true;S.tMsg="";renderTodo();let ops,note="";
   try{
@@ -808,6 +812,109 @@ async function sendTodo(){
     if(log.length){$("t-input").value="";S.tMsg=log.join("\n")+(note?"\n"+note:"")}else{S.tMsg="反映できる操作がありませんでした"+(note?"\n"+note:"")}
   }catch(e){S.tMsg="エラー："+(e.message||e)}
   finally{S.tBusy=false;renderTodo()}
+}
+
+/* ---------- 仕事用TODO（会社PCのポモドーロTODOと連動。個人データのGistには入れず、AIにも送らない） ---------- */
+const b64e=s=>{const u=new TextEncoder().encode(s);let r="";for(let i=0;i<u.length;i+=8192)r+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(r)};
+const b64d=s=>new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g,"")),c=>c.charCodeAt(0)));
+async function wkApi(cfg,path,body){
+  let r;try{r=await fetch("https://api.github.com/repos/"+cfg.repo+path,{cache:"no-store",method:body?"PUT":"GET",headers:Object.assign({"Authorization":"Bearer "+cfg.token,"Accept":"application/vnd.github+json"},body?{"Content-Type":"application/json"}:{}),body:body?JSON.stringify(body):undefined})}
+  catch(e){throw new Error("GitHubに接続できません（電波、または職場のネットワークで許可されていない可能性）")}
+  if(r.status===401)throw new Error("トークンが無効か期限切れです");
+  if(r.status===403)throw new Error("トークンに書き込み権限がありません");
+  return r;
+}
+async function wkGet(cfg){ // {doc,sha}。未作成なら doc=null
+  const r=await wkApi(cfg,"/contents/work-todo.json");
+  if(r.status===404){const q=await wkApi(cfg,"");if(!q.ok)throw new Error("保存先 "+cfg.repo+" が見つからないか、トークンの対象外です");return{doc:null,sha:undefined}}
+  if(!r.ok)throw new Error("GitHubエラー "+r.status);
+  const j=await r.json();let doc;try{doc=JSON.parse(b64d(j.content))}catch(e){}
+  if(!doc||doc.app!=="work-todo"||typeof doc.tasks!=="object")throw new Error("保存データを読めないため、上書きせず停止しました");
+  return{doc,sha:j.sha};
+}
+async function wkPut(cfg,doc,sha){const r=await wkApi(cfg,"/contents/work-todo.json",{message:"sync",content:b64e(JSON.stringify(doc)),sha});if(r.status===409||r.status===422)return false;if(!r.ok)throw new Error("GitHubエラー "+r.status);return true}
+const wkDate=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||"")?s:"";
+function wkClean(r,id){return r&&typeof r.text==="string"&&r.text?{id,text:r.text.slice(0,300),due:wkDate(r.due),added:wkDate(r.added)||"2026-01-01",pri:[1,2,3,4].includes(r.pri)?r.pri:4,done:+r.done||0,ord:+r.ord||0,updated:+r.updated||0}:null}
+const wkStable=o=>o&&typeof o==="object"?"{"+Object.keys(o).sort().map(k=>JSON.stringify(k)+":"+wkStable(o[k])).join(",")+"}":JSON.stringify(o);
+const wkSame=(a,b)=>!!a&&wkStable({t:a.tasks,d:a.tombs||{}})===wkStable({t:b.tasks,d:b.tombs});
+const wkRepoOK=s=>/^[\w.-]+\/[\w.-]+$/.test(s);
+const WK_KEEP=30*864e5,WK_TOMB=120*864e5,WK_REPO="iadocx-sudo/work-todo";
+
+let W=LS.get("dc.work",null);if(!W||!W.tasks)W={tasks:{},tombs:{}};
+let wk=Object.assign({token:"",repo:WK_REPO},LS.get("dc.wk",{})),wkBusy=false,wkAgain=false,wkT=null,wkMsg="",wkOk="",wkNext=0;
+S.tWork=LS.get("dc.twork",false);S.wHist=LS.get("dc.whist",[]);
+const wArr=()=>Object.values(W.tasks).filter(t=>!t.done).sort((a,b)=>(a.ord||0)-(b.ord||0));
+const wSeg=()=>`<div class="wseg"><button data-act="w-seg" data-w="" class="${S.tWork?"":"on"}">個人</button><button data-act="w-seg" data-w="1" class="${S.tWork?"on":""}">仕事 ${wArr().length||""}</button></div>`;
+const wkStat=()=>!wk.token?"会社PCとの連動：未設定（この端末だけに保存）":wkMsg?"連動エラー："+wkMsg:wkOk?"会社PCと連動中（"+wkOk+" 同期）":"接続中…";
+function wSave(label,before){if(label){const d=new Date(),pv=JSON.parse(before),df={};for(const id of new Set([...Object.keys(pv),...Object.keys(W.tasks)]))if(JSON.stringify(pv[id])!==JSON.stringify(W.tasks[id]))df[id]=pv[id]||null;S.wHist.unshift({label,df,tm:(d.getMonth()+1)+"/"+d.getDate()+" "+d.getHours()+":"+pad(d.getMinutes())});S.wHist=S.wHist.slice(0,5);LS.set("dc.whist",S.wHist)}LS.set("dc.work",W);wkLater()}
+function wkMerge(R){
+  const n=Date.now(),o=wkStable(W),tb=Object.assign({},W.tombs),ts={};for(const k in R.tombs||{})tb[k]=Math.max(tb[k]||0,+R.tombs[k]||0);
+  for(const src of [R.tasks,W.tasks])for(const id in src){const r=wkClean(src[id],id);if(r&&(!ts[id]||r.updated>ts[id].updated))ts[id]=r}
+  for(const id in ts)if((tb[id]||0)>=ts[id].updated||(ts[id].done&&ts[id].done<n-WK_KEEP))delete ts[id];else delete tb[id];
+  for(const k in tb)if(tb[k]<n-WK_TOMB)delete tb[k];
+  W={tasks:ts,tombs:tb};LS.set("dc.work",W);return wkStable(W)!==o;
+}
+async function wkSync(){
+  if(!wk.token)return;if(wkBusy){wkAgain=true;return}wkBusy=true;let ch=false;
+  try{let ok=false;for(let i=0;i<4&&!ok;i++){const{doc,sha}=await wkGet(wk);if(!wk.token)return;ch=wkMerge(doc||{tasks:{},tombs:{}})||ch;const out={app:"work-todo",v:1,tasks:clone(W.tasks),tombs:clone(W.tombs)};ok=wkSame(doc,out)||await wkPut(wk,out,sha)}
+    if(!ok)throw new Error("混み合っています。次回に再試行します");const d=new Date();wkOk=d.getHours()+":"+pad(d.getMinutes());wkMsg="";wkNext=Date.now()+6e4}
+  catch(e){wkMsg=e.message;wkNext=Date.now()+3e5}
+  finally{wkBusy=false;if(ch&&S.mode==="todo")render();const x=$("wkst");if(x)x.textContent=wkStat();if(wkAgain){wkAgain=false;if(!wkMsg)wkLater()}}
+}
+function wkLater(){if(!wk.token)return;clearTimeout(wkT);wkT=setTimeout(wkSync,1500)}
+setInterval(()=>{if(wk.token&&!document.hidden&&Date.now()>wkNext)wkSync()},15e3);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)wkLater()});
+function renderWork(){
+  const arr=wArr(),foc=document.activeElement&&document.activeElement.id==="t-input";
+  let h=wSeg()+`<table class="ttab"><thead><tr><th>No</th><th>仕事のTODO</th><th>期限</th><th>滞留</th></tr></thead><tbody>`;
+  arr.forEach((t,i)=>{const im=t.pri===1,ds=daysSince(t.added),id=esc(t.id);
+    h+=`<tr class="trow" data-act="w-open" data-id="${id}"><td class="no"><button class="nobox" data-act="w-done" data-id="${id}" aria-label="${i+1}番を完了にする">${i+1}</button></td><td><div class="tcell"><span class="ttx ${im?"imp":""}">${esc(t.text)}</span><button class="impbtn ${im?"on":""}" data-act="w-imp" data-id="${id}" aria-pressed="${im}">${im?"重要":"＋重要"}</button></div></td><td class="due ${t.due&&t.due<todayStr()?"over":""}">${fmtDue(t.due)}</td><td class="st ${ds>=7?"late":""}">${ds}日</td></tr>`;
+    if(S.tOpen===t.id)h+=`<tr><td colspan="4"><div class="form" style="margin:0"><label>TODO<input class="in" id="te-text" value="${esc(t.text)}"></label><label>期限（空欄なら /）<input class="in" type="date" id="te-due" value="${esc(t.due)}"></label><label>掲載日（滞留日数の起点）<input class="in" type="date" id="te-add" value="${esc(t.added)}"></label>
+      <div class="inl"><button class="btn" data-act="w-up" data-id="${id}" ${i===0?"disabled":""}>↑</button><button class="btn" data-act="w-down" data-id="${id}" ${i===arr.length-1?"disabled":""}>↓</button><button class="btn del" data-act="w-del" data-id="${id}">削除</button><span class="spacer"></span><button class="btn pri" data-act="w-save" data-id="${id}">保存</button></div></div></td></tr>`});
+  if(!arr.length)h+=`<tr><td colspan="4" style="color:var(--muted)">仕事のTODOはまだありません</td></tr>`;
+  h+=`</tbody></table><div class="tin"><div class="tbox"><textarea id="t-input" placeholder="例：議事録の送付 金曜まで　／　3完了"></textarea></div>${micOK()?`<button class="mic ${S.listening?"on":""}" data-act="t-mic" aria-label="音声入力">🎤</button>`:""}<button class="btn pri tsend" data-act="t-send">送信</button></div>`;
+  h+=`<div class="note" id="wkst" style="margin-top:10px">${esc(wkStat())}</div>`;
+  if(S.wHist.length)h+=`<div class="thist"><h4>最近の変更（押した変更だけ戻します）</h4>`+S.wHist.map((x,i)=>`<div class="hrow"><span class="tm">${esc(x.tm)}</span><span class="lb">${esc(x.label)}</span><button class="btn" data-act="w-undo" data-i="${i}">戻す</button></div>`).join("")+`</div>`;
+  h+=`<details style="margin:18px 0 0"><summary>会社PCとの連動設定</summary><div class="form"><label>保存先（GitHubの非公開リポジトリ）<input class="in" id="te-wrepo" autocomplete="off" spellcheck="false" value="${esc(wk.repo)}"></label><label>トークン${wk.token?"（設定済み）":""}<input class="in" type="password" id="te-wtoken" autocomplete="off" placeholder="github_pat_…"></label>
+    <div class="inl"><button class="btn pri" data-act="w-link">連動する</button>${wk.token?'<button class="btn" data-act="w-unlink">やめる</button>':""}</div>
+    <div class="note">件名・期限・掲載日・重要・完了だけを、会社PCのポモドーロTODOとやり取りします。個人TODOとは別の保存先で、AIには送りません。</div></div></details>`;
+  const v=$("t-input")?$("t-input").value:"";$("todoview").innerHTML=h;$("t-input").value=v;if(foc)$("t-input").focus();
+}
+function wDue(s){ // 末尾の「〜まで」だけを期限として読む
+  const z=s.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)),m=z.match(/[\s、,　]*(今日|明日|明後日|月末|今週金曜|[月火水木金土日]曜日?|(\d{1,2})[\/月](\d{1,2})日?)(?:まで(?:に)?|〆)$/);if(!m||m.index===0)return[s,""];
+  const t=todayStr(),k=m[1];let d="";
+  if(k==="今日")d=t;else if(k==="明日")d=addDays(t,1);else if(k==="明後日")d=addDays(t,2);
+  else if(k==="月末"){const x=new Date();d=fmt(new Date(x.getFullYear(),x.getMonth()+1,0))}
+  else if(m[2]){const y=+t.slice(0,4),mk=q=>q+"-"+pad(m[2])+"-"+pad(m[3]);const x=new Date(y,m[2]-1,+m[3]);if(x.getMonth()!==m[2]-1||x.getDate()!==+m[3])return[s,""];d=mk(y);if(d<addDays(t,-60))d=mk(y+1)}
+  else{const w="日月火水木金土".indexOf(k.replace("今週","")[0]);d=addDays(t,(w-new Date(t+"T12:00:00").getDay()+7)%7)}
+  return[s.slice(0,m.index).trim(),d];
+}
+function sendWork(){
+  const el=$("t-input"),text=el.value.trim();if(!text)return;
+  const arr=wArr(),bf=JSON.stringify(W.tasks),now=Date.now(),log=[];let o=Object.values(W.tasks).reduce((m,t)=>Math.max(m,t.ord||0),0);
+  for(const s of text.split(/\n/).map(x=>x.trim()).filter(Boolean)){
+    // 物件番号（2716など）を誤って消さないよう「3完了」「3と5完了」の形だけを完了と読む
+    const z=s.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248));
+    if(/^\d{1,3}番?(?:[\s、,と・]+\d{1,3}番?)*\s*(?:を|は)?\s*(?:完了|済み?|終わった|おわった|クリア)[。]?$/.test(z)){const ns=[...new Set(z.match(/\d+/g).map(Number))];ns.forEach(n=>{const t=arr[n-1];if(t){t.done=now;t.updated=now;log.push("完了："+t.text)}});continue}
+    const[tx,due]=wDue(s),id=uid("w");W.tasks[id]={id,text:tx.slice(0,300),due,added:todayStr(),pri:4,done:0,ord:++o,updated:now};log.push("追加："+tx);
+  }
+  if(!log.length){toast("その番号のTODOはありません");return}
+  el.value="";wSave(log.join("\n"),bf);toast(log.length+"件反映しました");renderWork();
+}
+function workAct(a,b){
+  const x=W.tasks[b.dataset.id],now=Date.now(),bf=JSON.stringify(W.tasks);
+  if(a==="w-seg"){S.tWork=!!b.dataset.w;LS.set("dc.twork",S.tWork);S.tOpen=null;if(S.tWork)wkLater();renderTodo();return}
+  if(a==="w-link"){const r=$("te-wrepo").value.trim(),k=$("te-wtoken").value.trim()||wk.token;if(!wkRepoOK(r)||!k){toast("保存先とトークンを入れてください");return}wk={token:k,repo:r};LS.set("dc.wk",wk);wkMsg="";wkOk="";renderWork();wkSync();return}
+  if(a==="w-unlink"){wk.token="";wkMsg="";LS.set("dc.wk",wk);renderWork();return}
+  if(a==="w-undo"){const i=+b.dataset.i,h=S.wHist[i];if(!h)return;for(const id in h.df){if(h.df[id]){W.tasks[id]=Object.assign({},h.df[id],{updated:now});delete W.tombs[id]}else{W.tombs[id]=now;delete W.tasks[id]}}S.wHist.splice(i,1);LS.set("dc.whist",S.wHist);wSave();renderWork();toast("戻しました");return}
+  if(!x)return;
+  if(a==="w-open"){S.tOpen=S.tOpen===x.id?null:x.id;renderWork();return}
+  if(a==="w-done"){x.done=now;x.updated=now;S.tOpen=null;wSave("完了："+x.text,bf)}
+  if(a==="w-imp"){x.pri=x.pri===1?4:1;x.updated=now;wSave()}
+  if(a==="w-del"){W.tombs[x.id]=now;delete W.tasks[x.id];S.tOpen=null;wSave("削除："+x.text,bf)}
+  if(a==="w-save"){const tx=$("te-text").value.trim();if(!tx){toast("TODOを入れてください");return}x.text=tx;x.due=$("te-due").value;x.added=$("te-add").value||x.added;x.updated=now;S.tOpen=null;wSave("変更："+tx,bf)}
+  if(a==="w-up"||a==="w-down"){const l=wArr(),i=l.indexOf(x),u=a==="w-up",p=l[u?i-1:i+1],q=l[u?i-2:i+2];if(!p)return;x.ord=q?(p.ord+q.ord)/2:p.ord+(u?-1:1);x.updated=now;wSave()}
+  renderWork();
 }
 
 function renderMode(){
@@ -852,6 +959,7 @@ document.addEventListener("click",e=>{
   if(!["reset","i-del","s-del","l-del","c-del"].includes(a))S.confirm=null;
   const findSec=id=>l.sections.find(s=>s.id===id);
   const findItem=id=>{for(const s of l.sections){const i=s.items.findIndex(x=>x.id===id);if(i>=0)return[s,i]}return[null,-1]};
+  if(a.startsWith("w-"))return workAct(a,b);
   switch(a){
     case"prev":S.date=addDays(S.date,-1);break;
     case"next":if(S.date<t)S.date=addDays(S.date,1);break;
