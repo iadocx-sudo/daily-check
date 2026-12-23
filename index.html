@@ -294,7 +294,7 @@ const SEED2=[{"id": "asa", "title": "朝の確認チェック", "subtitle": "6:3
 
 (function(){
 "use strict";
-const VER="1.11.0", GOAL=0.8;
+const VER="1.11.1", GOAL=0.8;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=p=>p+Date.now().toString(36).slice(-4)+Math.random().toString(36).slice(2,7);
@@ -1082,7 +1082,7 @@ document.addEventListener("submit",e=>{
 /* ---------- backup ---------- */
 let pending=null;
 function saveBackup(){
-  const name="daily-check-"+todayStr()+".json",txt=JSON.stringify({app:"daily-check",v:1,exportedAt:new Date().toISOString(),lists:D.lists,days:D.days,tombs:D.tombs,todos:D.todos},null,1);
+  const name="daily-check-"+todayStr()+".json",txt=JSON.stringify({app:"daily-check",v:1,exportedAt:new Date().toISOString(),lists:D.lists,days:D.days,tombs:D.tombs,todos:D.todos,tdone:D.tdone,shop:D.shop},null,1);
   if(N&&N.saveDownload){toast(N.saveDownload(name,txt)?"ダウンロードに保存しました":"保存できませんでした");return}
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([txt],{type:"application/json"}));a.download=name;document.body.appendChild(a);a.click();
   setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);toast("書き出しました");
@@ -1094,7 +1094,11 @@ function readBackup(el){
     catch(_){pending=null;$("bk-apply").hidden=true;toast("このアプリのバックアップファイルではありません")}
     el.value=""};r.readAsText(f);
 }
-function applyBackup(){if(!pending)return;mergeData(pending);pending=null;$("bk-apply").hidden=true;$("bk-note").textContent="読み込みました";schedulePush();pushNative();render()}
+/* 削除したリストとTODOを戻せるように、削除の記録を外して今の時刻にする。完了したTODOと買った物は戻さない */
+function reviveFrom(R){const now=Date.now(),T=R.tombs=Object.assign({},R.tombs);
+  const up=(o,live,skip)=>{for(const k in o||{}){const x=o[k];if(!x||live[k]||!(D.tombs[k]||T[k])||(skip&&skip(k)))continue;x.updated=now;delete D.tombs[k];delete T[k]}};
+  up(R.lists,D.lists);up(R.todos,D.todos,k=>{const d=D.tdone[k]||(R.tdone||{})[k];return !!(d&&d.date)})}
+function applyBackup(){if(!pending)return;reviveFrom(pending);mergeData(pending);pending=null;$("bk-apply").hidden=true;$("bk-note").textContent="読み込みました";schedulePush();pushNative();render()}
 
 /* ---------- lifecycle ---------- */
 function slotNow(){const h=new Date().getHours();return h<11?"morning":h<17?"noon":"night"}
