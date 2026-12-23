@@ -294,7 +294,7 @@ const SEED2=[{"id": "asa", "title": "朝の確認チェック", "subtitle": "6:3
 
 (function(){
 "use strict";
-const VER="1.12.0", GOAL=0.8;
+const VER="1.13.0", GOAL=0.8;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=p=>p+Date.now().toString(36).slice(-4)+Math.random().toString(36).slice(2,7);
@@ -536,6 +536,8 @@ window.addEventListener("message",e=>{
     if(S.mode==="todo"&&!S.tOpen)renderTodo();
     if(S.showOut&&!S.editing&&$("outbox"))$("outbox").value=buildReport(S.date)}
   else if(m.type==="addTodo"&&m.ref&&m.id&&m.text)pomoAddTodo(m);
+  else if(m.type==="delTodo"&&m.ref&&m.id)pomoDelTodo(m);
+  else if(m.type==="unlinked")toast({removed:"ポモドーロの残タスクから外しました",unlinked:"ポモドーロとの連携を外しました（残タスクには残ります）",busy:"実行中のポモドーロに入っているため、終わってから外してください"}[m.how]||"連携はありません");
   else if(m.type==="added")toast(m.dup?"すでにポモドーロの残タスクにあります":"🍅 ポモドーロの残タスクに追加しました");
   if(m.type==="hello"&&m.empty)pomoRestore();
   if(m.type==="hello"){const k=(D.settings.gemini||{}).key;if(k)pomoSend("gemini",{key:k})}
@@ -551,6 +553,12 @@ function pomoAddTodo(m){
     D.todos[id]={id,text,due:"",added:c>0?fmt(new Date(c)):todayStr(),status:"",order:Object.values(D.todos).reduce((a,t)=>Math.max(a,t.order||0),0)+1,updated:Date.now()};
     pushHist("追加：🍅 "+text,before);touchTodos();if(S.mode==="todo"&&!S.tOpen)renderTodo();toast("🍅 ポモドーロからTODOに追加しました")}
   pomoSend("todoAdded",{ref:m.ref,id:same?same.id:id});pomoSynced();
+}
+/* ポモドーロ側で連携を取り消した時：ポモドーロから届いた分だけを消す（最近の変更から戻せる） */
+function pomoDelTodo(m){
+  const x=D.todos[m.id];
+  if(x&&String(m.id).startsWith("pm")){pushHist("連携取り消し："+x.text,JSON.stringify(D.todos));D.tombs[x.id]=Date.now();delete D.todos[x.id];if(S.tOpen===x.id)S.tOpen=null;touchTodos();if(S.mode==="todo"&&!S.tOpen)renderTodo();toast("🍅 ポモドーロ側で連携を取り消しました")}
+  pomoSend("todoRemoved",{ref:m.ref});pomoSynced();
 }
 let psT=null;
 function pomoSynced(){clearInterval(psT);const t0=Date.now();psT=setInterval(()=>{if(gh.token&&(syncing||Date.now()-t0<2500)&&Date.now()-t0<14000)return;clearInterval(psT);pomoSend("todoSynced")},300)}
@@ -707,7 +715,7 @@ function renderTodo(){
   if(S.tWork)return renderWork();
   const arr=todoArr(),key=(D.settings.gemini||{}).key||"";
   let h=wSeg()+`<table class="ttab"><thead><tr><th>No</th><th>TODO</th><th>期限</th><th>状態</th>${POMO.on?"<th></th>":""}</tr></thead><tbody>`;
-  arr.forEach((t,i)=>{h+=`<tr class="trow" data-act="t-open" data-id="${esc(t.id)}"><td class="no"><button class="nobox" data-act="t-done" data-id="${esc(t.id)}" aria-label="${i+1}番を完了にする">${i+1}</button></td><td><div class="tcell"><span class="ttx ${t.imp?"imp":""}">${esc(t.text)}</span><button class="impbtn ${t.imp?"on":""}" data-act="t-imp" data-id="${esc(t.id)}" aria-pressed="${!!t.imp}" title="${t.imp?"重要を外す":"重要にする"}">${t.imp?"重要":"＋重要"}</button></div></td><td class="due ${t.due&&t.due<todayStr()?"over":""}">${fmtDue(t.due)}</td><td class="st">${esc(t.status||daysSince(t.added)+"日経過")}</td>${POMO.on?`<td class="pm"><button class="pomo ${pomoLinked(t.id)?"on":""}" data-act="t-pomo" data-id="${esc(t.id)}" title="ポモドーロの残タスクに送る" aria-label="ポモドーロに送る">🍅</button></td>`:""}</tr>`;
+  arr.forEach((t,i)=>{h+=`<tr class="trow" data-act="t-open" data-id="${esc(t.id)}"><td class="no"><button class="nobox" data-act="t-done" data-id="${esc(t.id)}" aria-label="${i+1}番を完了にする">${i+1}</button></td><td><div class="tcell"><span class="ttx ${t.imp?"imp":""}">${esc(t.text)}</span><button class="impbtn ${t.imp?"on":""}" data-act="t-imp" data-id="${esc(t.id)}" aria-pressed="${!!t.imp}" title="${t.imp?"重要を外す":"重要にする"}">${t.imp?"重要":"＋重要"}</button></div></td><td class="due ${t.due&&t.due<todayStr()?"over":""}">${fmtDue(t.due)}</td><td class="st">${esc(t.status||daysSince(t.added)+"日経過")}</td>${POMO.on?`<td class="pm"><button class="pomo ${pomoLinked(t.id)?"on":""}" data-act="t-pomo" data-id="${esc(t.id)}" title="${pomoLinked(t.id)?"もう一度押すと連携を取り消す":"ポモドーロの残タスクに送る"}" aria-label="${pomoLinked(t.id)?"ポモドーロとの連携を取り消す":"ポモドーロに送る"}">🍅</button></td>`:""}</tr>`;
     if(S.tOpen===t.id)h+=`<tr><td colspan="${POMO.on?5:4}"><div class="form" style="margin:0"><label>TODO<input class="in" id="te-text" value="${esc(t.text)}"></label><label>期限（空欄なら /）<input class="in" type="date" id="te-due" value="${esc(t.due||"")}"></label><label>状態（空欄なら〇日経過）<input class="in" id="te-st" value="${esc(t.status||"")}"></label>
       <div class="inl"><button class="btn" data-act="t-up" data-id="${esc(t.id)}" ${i===0?"disabled":""}>↑</button><button class="btn" data-act="t-down" data-id="${esc(t.id)}" ${i===arr.length-1?"disabled":""}>↓</button><span class="spacer"></span><button class="btn del" data-act="t-done" data-id="${esc(t.id)}">完了（消す）</button><button class="btn pri" data-act="t-save" data-id="${esc(t.id)}">保存</button></div></div></td></tr>`});
   h+=`<tr class="pin"><td class="no">★</td><td>神様の奇跡 3000万円達成</td><td class="due">/</td><td class="st">継続中</td>${POMO.on?"<td></td>":""}</tr></tbody></table>`;
@@ -1037,7 +1045,7 @@ document.addEventListener("click",e=>{
     case"cal-open":S.date=S.calSel||t;S.mode="check";scrollTo(0,0);break;
     case"c-send":sendCal();return;
     case"c-del":{const id=b.dataset.id,x=D.todos[id];if(!x)return;if(S.confirm!=="c"+id){S.confirm="c"+id;renderCal();return}pushHist("削除："+x.text,JSON.stringify(D.todos));D.tombs[id]=Date.now();delete D.todos[id];S.confirm=null;touchTodos();renderCal();return}
-    case"t-pomo":{const x=D.todos[b.dataset.id];if(x)pomoSend("add",{id:x.id,text:x.text});return}
+    case"t-pomo":{const x=D.todos[b.dataset.id];if(x)pomoSend(pomoLinked(x.id)?"unlink":"add",{id:x.id,text:x.text});return}
     case"t-open":S.tOpen=S.tOpen===b.dataset.id?null:b.dataset.id;renderTodo();return;
     case"t-save":{const x=D.todos[b.dataset.id];if(!x)return;const tx=$("te-text").value.trim();if(!tx){toast("TODOを入れてください");return}
       x.text=tx;x.due=$("te-due").value||"";x.status=$("te-st").value.trim();x.updated=Date.now();S.tOpen=null;touchTodos();toast("保存しました");renderTodo();return}
