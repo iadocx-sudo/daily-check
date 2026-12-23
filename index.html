@@ -294,7 +294,7 @@ const SEED2=[{"id": "asa", "title": "朝の確認チェック", "subtitle": "6:3
 
 (function(){
 "use strict";
-const VER="1.11.1", GOAL=0.8;
+const VER="1.12.0", GOAL=0.8;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=p=>p+Date.now().toString(36).slice(-4)+Math.random().toString(36).slice(2,7);
@@ -535,12 +535,25 @@ window.addEventListener("message",e=>{
   if(m.type==="hello"||m.type==="data"){POMO.on=true;POMO.data=m.data||null;
     if(S.mode==="todo"&&!S.tOpen)renderTodo();
     if(S.showOut&&!S.editing&&$("outbox"))$("outbox").value=buildReport(S.date)}
+  else if(m.type==="addTodo"&&m.ref&&m.id&&m.text)pomoAddTodo(m);
   else if(m.type==="added")toast(m.dup?"すでにポモドーロの残タスクにあります":"🍅 ポモドーロの残タスクに追加しました");
   if(m.type==="hello"&&m.empty)pomoRestore();
   if(m.type==="hello"){const k=(D.settings.gemini||{}).key;if(k)pomoSend("gemini",{key:k})}
   if(m.type==="backup"&&m.data)pomoBackup(m.data);
   if(m.type==="restored")toast("🍅 ポモドーロのデータをバックアップから復元しました");
 });
+/* ポモドーロの残タスク → 個人TODOに追加。同じ文のTODOがあれば増やさず、それと結び付ける */
+function pomoAddTodo(m){
+  const id=String(m.id),text=String(m.text).replace(/\s+/g," ").trim().slice(0,100);if(!text)return;
+  const nk=s=>String(s).replace(/\s+/g,""),same=D.todos[id]||Object.values(D.todos).find(t=>nk(t.text)===nk(text));
+  if(!same&&!D.tombs[id]){
+    const before=JSON.stringify(D.todos),c=+m.createdAt;
+    D.todos[id]={id,text,due:"",added:c>0?fmt(new Date(c)):todayStr(),status:"",order:Object.values(D.todos).reduce((a,t)=>Math.max(a,t.order||0),0)+1,updated:Date.now()};
+    pushHist("追加：🍅 "+text,before);touchTodos();if(S.mode==="todo"&&!S.tOpen)renderTodo();toast("🍅 ポモドーロからTODOに追加しました")}
+  pomoSend("todoAdded",{ref:m.ref,id:same?same.id:id});pomoSynced();
+}
+let psT=null;
+function pomoSynced(){clearInterval(psT);const t0=Date.now();psT=setInterval(()=>{if(gh.token&&(syncing||Date.now()-t0<2500)&&Date.now()-t0<14000)return;clearInterval(psT);pomoSend("todoSynced")},300)}
 /* ポモドーロのデータを同じGistの別ファイルにバックアップ（拡張を入れ直しても毎日チェックを開けば自動で戻る） */
 const PFILE="pomodoro-backup.json";let pbT=null,pbLast=0,pbData=null,pbBusy=false;
 function pomoBackup(data){pbData=data;clearTimeout(pbT);pbT=setTimeout(pomoPush,Math.max(2000,60000-(Date.now()-pbLast)))}
