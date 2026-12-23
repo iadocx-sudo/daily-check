@@ -212,7 +212,7 @@ body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 .ttab tr.trow{cursor:pointer}
 .ttab tr.pin td{color:var(--star);font-weight:700}
 .tin{display:flex;gap:8px;align-items:flex-start;margin-top:16px;position:relative}
-@media (hover:hover) and (pointer:fine){.tin{margin-bottom:16px}.tin::after{content:"Enterで送信／Shift+Enterで改行";position:absolute;right:0;bottom:-18px;font-size:.7rem;color:var(--muted);white-space:nowrap}}
+@media (hover:hover) and (pointer:fine){.tin{margin-bottom:16px}.tin::after{content:"Enterで送信／Shift+Enterで改行／Ctrl+Dで音声";position:absolute;right:0;bottom:-18px;font-size:.7rem;color:var(--muted);white-space:nowrap}}
 .tin textarea{flex:1;min-width:0;height:64px;min-height:64px;resize:vertical;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
 .tres{margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--accent-soft);font-size:.85rem;display:flex;gap:8px;align-items:flex-start}
 .tres div{flex:1;min-width:0;white-space:pre-wrap}
@@ -294,7 +294,7 @@ const SEED2=[{"id": "asa", "title": "朝の確認チェック", "subtitle": "6:3
 
 (function(){
 "use strict";
-const VER="1.10.0", GOAL=0.8;
+const VER="1.11.0", GOAL=0.8;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=p=>p+Date.now().toString(36).slice(-4)+Math.random().toString(36).slice(2,7);
@@ -670,19 +670,26 @@ const daysSince=s=>Math.max(0,Math.round((new Date(todayStr()+"T12:00:00")-new D
 const fmtDue=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||"")?(+d.slice(5,7))+"/"+(+d.slice(8,10)):"/";
 const micOK=()=>!!((N&&N.startVoice)||window.SpeechRecognition||window.webkitSpeechRecognition);
 let rec=null;const micId=()=>S.mode==="cal"?"c-input":S.mode==="shop"?"s-input":"t-input",reMic=()=>S.mode==="cal"?renderCal():S.mode==="shop"?renderShop():renderTodo();
+// TODO画面の音声は、話し終えたら自動で送信する（個人はAIが整理、仕事はAIに送らず言いよどみだけ消す）。カレンダーと買い物は入力欄に入るだけ
+const PCUI=()=>matchMedia("(hover:hover) and (pointer:fine)").matches;
+const tidyV=s=>s.replace(/(^|[\n、。,\s])(?:(?:えー+っ?と|えっ?と|えー+|あのー+|あー+|うー+ん|んー+)[、,\s]*)+/g,"$1").replace(/^[、,\s]+/,"").trim();
+function voiceSend(work){const el=$("t-input");if(!el||S.tWork!==work)return;const v=tidyV(el.value);if(!v){el.value="";return}el.value=v;sendTodo()}
 function startMic(){
   if(S.listening){if(rec)try{rec.stop()}catch(e){}return}
+  if(S.tBusy){toast("処理中です。終わってから話してください");return}
   if(N&&N.startVoice){N.startVoice();return}
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return;
-  rec=new SR();rec.lang="ja-JP";rec.interimResults=true;rec.continuous=false;
-  const mid=micId(),el=$(mid),base=el.value?el.value.replace(/\s+$/,"")+" ":"";
-  rec.onresult=e=>{let t="";for(const r of e.results)t+=r[0].transcript;const x=$(mid);if(x)x.value=base+t};
-  rec.onerror=e=>{if(e.error==="not-allowed")toast("マイクの使用が許可されていません")};
-  rec.onend=()=>{S.listening=false;rec=null;reMic();const x=$(micId());x&&x.focus()};
-  S.listening=true;reMic();try{rec.start()}catch(e){S.listening=false;reMic()}
+  const mid=micId(),auto=mid==="t-input",work=S.tWork,el=$(mid),base=el.value?el.value.replace(/\s+$/,"")+" ":"";
+  let got=false,bad=false,tm=null;
+  rec=new SR();rec.lang="ja-JP";rec.interimResults=true;rec.continuous=auto&&PCUI();
+  rec.onresult=e=>{let t="";for(const r of e.results)t+=r[0].transcript;got=!!t.trim();const x=$(mid);if(x)x.value=base+t;
+    if(rec&&rec.continuous){clearTimeout(tm);tm=setTimeout(()=>{if(rec)try{rec.stop()}catch(e){}},2000)}};
+  rec.onerror=e=>{if(e.error==="no-speech")return;bad=true;if(e.error==="not-allowed")toast("マイクの使用が許可されていません");else if(e.error!=="aborted")toast("音声を聞き取れませんでした。内容を確認して送信してください")};
+  rec.onend=()=>{clearTimeout(tm);S.listening=false;rec=null;reMic();const x=$(micId());x&&x.focus();if(auto&&got&&!bad)voiceSend(work)};
+  S.listening=true;reMic();try{rec.start()}catch(e){S.listening=false;rec=null;reMic()}
 }
 window.__dcToast=m=>toast(m);
-window.__dcVoice=t=>{if(!t)return;const el=$(micId());if(!el)return;el.value=(el.value?el.value.replace(/\s+$/,"")+" ":"")+t;el.focus()};
+window.__dcVoice=t=>{if(!t)return;const el=$(micId());if(!el)return;el.value=(el.value?el.value.replace(/\s+$/,"")+" ":"")+t;if(micId()==="t-input")voiceSend(S.tWork);else el.focus()};
 function renderTodo(){
   if(S.tWork)return renderWork();
   const arr=todoArr(),key=(D.settings.gemini||{}).key||"";
@@ -946,6 +953,9 @@ const vT={};
 function flushV(el){const l=cur();if(!l)return;const id=el.dataset.vitem||(el.dataset.vnote+"~n");clearTimeout(vT[id]);const v=el.value.trim();if((rawV(l.id,id,S.date)||"")!==v)setVal(l.id,id,v)}
 document.addEventListener("input",e=>{const el=e.target;if(!el.dataset||!(el.dataset.vitem||el.dataset.vnote))return;const id=el.dataset.vitem||(el.dataset.vnote+"~n");clearTimeout(vT[id]);vT[id]=setTimeout(()=>{flushV(el);renderTop()},700)});
 document.addEventListener("keydown",e=>{const el=e.target,id=el&&el.id;
+  // Ctrl+D：TODOの音声入力（チェック画面からはTODOを開いて始める。カレンダーと買い物ではその画面の入力欄）
+  if(e.ctrlKey&&!e.shiftKey&&!e.altKey&&!e.metaKey&&(e.code==="KeyD"||e.key==="d")&&micOK()){e.preventDefault();if(e.repeat)return;
+    if(S.mode==="check"){const b=$("b-todo");if(b)b.click()}startMic();return}
   if((id==="t-input"||id==="c-input"||id==="s-input")&&e.key==="Enter"&&!e.isComposing&&e.keyCode!==229&&matchMedia("(hover:hover) and (pointer:fine)").matches){
     if(e.altKey){e.preventDefault();const p=el.selectionStart,q=el.selectionEnd;el.value=el.value.slice(0,p)+"\n"+el.value.slice(q);el.selectionStart=el.selectionEnd=p+1;return}
     if(e.shiftKey)return;
