@@ -335,7 +335,7 @@ const SEED2=[{"id": "asa", "title": "朝の確認チェック", "subtitle": "6:3
 
 (function(){
 "use strict";
-const VER="1.14.0", GOAL=0.8;
+const VER="1.15.0", GOAL=0.8;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=p=>p+Date.now().toString(36).slice(-4)+Math.random().toString(36).slice(2,7);
@@ -364,6 +364,22 @@ const S={eOpen:new Set(),listId:LS.get("dc.list",null),date:todayStr(),edit:fals
 function pushHist(label,before){const d=new Date();S.tHist.unshift({label,before,tm:(d.getMonth()+1)+"/"+d.getDate()+" "+d.getHours()+":"+pad(d.getMinutes())});S.tHist=S.tHist.slice(0,5);LS.set("dc.thist",S.tHist)}
 
 function persist(){LS.set("dc.data",D)}
+/* 2027年版の項目追加（1回だけ。updatedは+1だけにして、ほかの端末での新しい編集を上書きしない） */
+const BUSY="hs_busy",HIRU=SEED.id||"hiru";
+function migrate27(){
+  let ch=false;
+  const h=D.lists[HIRU];
+  if(h&&!h.m27){h.m27=1;if(!h.sections.some(s=>s.id===BUSY))h.sections.unshift({id:BUSY,title:"忙しい日はこの3つだけ",items:[
+    {id:"hb1",text:"長く息を吐く（1回）",detail:"",star:true},
+    {id:"hb2",text:"放っておくことを1つ決める",detail:"「それは相手の課題。放っておこう」",star:true},
+    {id:"hb3",text:"午後の1つを決める",detail:"",star:true}]});h.updated=(+h.updated||0)+1;ch=true}
+  const y=D.lists.yoru;
+  if(y&&!y.m27){y.m27=1;if(!y.sections.some(s=>s.id==="ys_27"))y.sections.push({id:"ys_27",title:"楽しみ・切り替え",items:[
+    {id:"y27a",text:"楽しみを1回（評価も要約もしない）",detail:"",star:false,type:"tri"},
+    {id:"y27b",text:"午後に切り替えられた（昼が抜けた日も、ここで拾う）",detail:"",star:false,type:"tri",auto:"午後の1つを決める"},
+    {id:"y27c",text:"始業時に「今日はここまで」を1行書いた（1月の出勤日だけ）",detail:"",star:false,type:"tri"}]});y.updated=(+y.updated||0)+1;ch=true}
+  if(ch)persist();return ch}
+
 const listsArr=()=>Object.values(D.lists).sort((a,b)=>(a.order||0)-(b.order||0)||(a.title<b.title?-1:1));
 const cur=()=>D.lists[S.listId]||listsArr()[0]||null;
 const allItems=l=>l?l.sections.flatMap(s=>s.items):[];
@@ -452,6 +468,7 @@ async function sync(){
     const g=await findGist();let before="";
     if(g){const f=g.files[GFILE];let txt=f.content;if(f.truncated)txt=await (await fetch(f.raw_url,{cache:"no-store"})).text();
       before=txt;try{mergeData(JSON.parse(txt))}catch(_){}}
+    migrate27();
     const out=stable({app:"daily-check",v:1,lists:D.lists,days:D.days,tombs:D.tombs,todos:D.todos,settings:syncSettings(),tdone:D.tdone,shop:D.shop});
     if(out!==before){
       if(g)await ghFetch("/gists/"+g.id,{method:"PATCH",body:JSON.stringify({files:{[GFILE]:{content:out}}})});
@@ -467,16 +484,19 @@ function schedulePush(){if(!gh.token)return;clearTimeout(pushT);pushT=setTimeout
 
 /* ---------- native bridge (APK) ---------- */
 let lastRem="",lastProg="";
+const R2="hiru_1500"; // 15時の2回目の通知。3つが済むか、昼全体が8割なら出さない
+function prog2(t){const l=D.lists[HIRU];if(!l)return [];const s=l.sections.find(x=>x.id===BUSY),it=s&&s.items.length?s.items:allItems(l);
+  const n=it.filter(i=>isOn(l.id,i.id,t)).length;return[{id:R2,date:t,done:ratio(l,t)>=GOAL?it.length:n,total:it.length}]}
 function pushNative(){
   if(!N)return;
   try{
-    const rem=JSON.stringify(listsArr().filter(l=>/^\d{1,2}:\d{2}$/.test(l.remind||"")).map(l=>({id:l.id,title:l.title,time:l.remind})));
+    const rem=JSON.stringify(listsArr().filter(l=>/^\d{1,2}:\d{2}$/.test(l.remind||"")).map(l=>({id:l.id,title:l.title,time:l.remind})).concat(D.lists[HIRU]&&D.lists[HIRU].remind?[{id:R2,title:"昼がまだです。3つだけ",time:"15:00"}]:[]));
     if(rem!==lastRem){lastRem=rem;N.setReminders(rem)}
-    const t=todayStr(),prog=JSON.stringify(listsArr().map(l=>{const it=allItems(l);return{id:l.id,date:t,done:it.filter(i=>isOn(l.id,i.id,t)).length,total:it.length}}));
+    const t=todayStr(),prog=JSON.stringify(listsArr().map(l=>{const it=allItems(l);return{id:l.id,date:t,done:it.filter(i=>isOn(l.id,i.id,t)).length,total:it.length}}).concat(prog2(t)));
     if(prog!==lastProg){lastProg=prog;N.setProgress(prog)}
   }catch(e){}
 }
-window.__dcOpen=id=>{if(D.lists[id]){S.listId=id;S.date=todayStr();LS.set("dc.list",id);render();scrollTo(0,0)}};
+window.__dcOpen=id=>{if(id===R2)id=HIRU;if(D.lists[id]){S.listId=id;S.date=todayStr();LS.set("dc.list",id);render();scrollTo(0,0)}};
 window.__dcShare=text=>{const l=cur();if(!l)return;$("add-text").value=String(text).split("\n")[0].slice(0,200);$("add-detail").value=String(text).split("\n").slice(1).join("\n").trim();$("addblock").scrollIntoView({behavior:"smooth"});toast("共有された文章を追加欄に入れました")};
 
 /* ---------- toast ---------- */
@@ -1303,6 +1323,7 @@ $("ghToken").addEventListener("focus",e=>{if(e.target.value==="（設定済み�
 $("ver").textContent="v"+VER+(N?"（アプリ版）":"");
 $("nativebox").hidden=!N;
 if(gh.token){setSync("同期待ち");setTimeout(sync,300)}
+if(!gh.token)migrate27();
 autoPick(true);render();pushNative();
 if("serviceWorker" in navigator&&location.protocol==="https:"){window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))}
 window.__dcTest={get D(){return D},sync,mergeData,setCheck,S};
