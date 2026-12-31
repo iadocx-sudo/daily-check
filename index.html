@@ -259,6 +259,12 @@ html.ldrag,html.ldrag *{cursor:grabbing!important;user-select:none!important}
   .ttab td.due{cursor:pointer}.ttab td.due:hover{color:var(--accent);text-decoration:underline dotted}
 }
 @media (max-width:640px){.emeta{grid-template-columns:1fr 1fr}.ebar .kh,.ety{display:none}}
+.prest{margin-top:14px}.prest h4{font-size:.78rem;color:var(--muted);margin:0 0 4px;display:flex;gap:8px;align-items:baseline}.prest h4 span{font-weight:400;margin-left:auto;font-size:.7rem}
+.pgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 10px}.pc{display:flex;gap:7px;align-items:center;min-width:0;border-bottom:1px dashed var(--line);padding:3px 0;font-size:.82rem;line-height:1.35}.pc span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.pn{flex:none;width:32px;height:30px;border-radius:7px;border:1.5px solid var(--danger);color:var(--danger);font-family:var(--f-num);font-weight:700;font-size:.82rem;background:var(--surface);position:relative}.pn::after{content:"";position:absolute;inset:-4px -5px}
+.hsw{margin:0!important}.hsw button{flex:none;white-space:nowrap;padding:6px 14px}.thist .more summary{font-size:.75rem;padding:4px 0}
+.wsec{display:flex;gap:8px;align-items:baseline;font-size:.85rem;font-weight:700;margin:16px 0 0;color:var(--accent)}.wsec span{font-size:.75rem;color:var(--muted);font-weight:400}
+.wnote{font-size:.74rem;color:var(--muted);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%}.tcell>.wtx{min-width:0;flex:1}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:.85rem;z-index:20;max-width:calc(100% - 32px)}
 </style>
 </head>
@@ -299,6 +305,7 @@ html.ldrag,html.ldrag *{cursor:grabbing!important;user-select:none!important}
   </div>
 
   <div class="block" id="settings">
+    <div id="homebox" style="margin-bottom:18px"></div>
     <h3>同期（PCとスマホ）</h3>
     <div class="form">
       <label>GitHubのトークン（gist権限）<input class="in" type="text" id="ghToken" autocomplete="off" spellcheck="false" placeholder="ghp_… または github_pat_…"></label>
@@ -335,7 +342,7 @@ const SEED2=[{"id": "asa", "title": "朝の確認チェック", "subtitle": "6:3
 
 (function(){
 "use strict";
-const VER="1.15.0", GOAL=0.8;
+const VER="1.16.0", GOAL=0.8;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=p=>p+Date.now().toString(36).slice(-4)+Math.random().toString(36).slice(2,7);
@@ -360,8 +367,18 @@ if(!D.shop)D.shop={};if(!D.todos){D.todos={};TSEED.forEach((t,i)=>{const id="tse
 D.settings=D.settings||{};D.tdone=D.tdone||{};
 SEED2.forEach(x=>{if(!D.lists[x.id]&&!D.tombs[x.id])D.lists[x.id]=clone(x)});
 const S={eOpen:new Set(),listId:LS.get("dc.list",null),date:todayStr(),edit:false,editing:null,draft:null,openDet:new Set(),
-  collapsed:new Set(LS.get("dc.collapsed",[])),onlyOpen:LS.get("dc.only",false),listening:false,confirm:null,addingList:false,mode:"check",calYM:null,calSel:null,tOpen:null,tHist:LS.get("dc.thist",[]),tMsg:"",tBusy:false};
-function pushHist(label,before){const d=new Date();S.tHist.unshift({label,before,tm:(d.getMonth()+1)+"/"+d.getDate()+" "+d.getHours()+":"+pad(d.getMinutes())});S.tHist=S.tHist.slice(0,5);LS.set("dc.thist",S.tHist)}
+  collapsed:new Set(LS.get("dc.collapsed",[])),onlyOpen:LS.get("dc.only",false),listening:false,confirm:null,addingList:false,mode:"check",calYM:null,calSel:null,tOpen:null,tHist:LS.get("dc.thist",[]).filter(x=>x&&x.df),tMsg:"",tBusy:false};
+// 変更の履歴：変わった項目だけを「変わる前」の形で覚える（以前はTODO全体を丸ごと覚え、戻すと後から増えた分まで消えていた）
+let pendH=null;const tmNow=()=>{const d=new Date();return (d.getMonth()+1)+"/"+d.getDate()+" "+d.getHours()+":"+pad(d.getMinutes())};
+function pushHist(label,before){pendH={label,before}}
+function closeHist(){const h=pendH;pendH=null;if(!h)return;const pv=JSON.parse(h.before),df={};
+  for(const id of new Set([...Object.keys(pv),...Object.keys(D.todos)]))if(JSON.stringify(pv[id])!==JSON.stringify(D.todos[id]))df[id]=pv[id]||null;
+  if(!Object.keys(df).length)return;S.tHist.unshift({label:h.label,df,tm:tmNow()});S.tHist=S.tHist.slice(0,5);LS.set("dc.thist",S.tHist)}
+function undoHist(i){const h=S.tHist[i];if(!h)return;const now=Date.now(),inv={};
+  for(const id in h.df){const o=h.df[id],c=D.todos[id];inv[id]=c?clone(c):null;
+    if(o){D.todos[id]=Object.assign({},o,{updated:now});delete D.tombs[id];if(D.tdone[id])D.tdone[id]={text:D.tdone[id].text,date:"",updated:now}}
+    else if(c){D.tombs[id]=now;delete D.todos[id];if(h.un&&/^完了/.test(h.o))D.tdone[id]={text:c.text,date:todayStr(),updated:now}}}
+  S.tHist.splice(i,1);S.tHist.unshift({label:h.un?h.o:"戻した："+h.label,o:h.label,un:!h.un,df:inv,tm:tmNow()});LS.set("dc.thist",S.tHist)}
 
 function persist(){LS.set("dc.data",D)}
 /* 2027年版の項目追加（1回だけ。updatedは+1だけにして、ほかの端末での新しい編集を上書きしない） */
@@ -468,7 +485,7 @@ async function sync(){
     const g=await findGist();let before="";
     if(g){const f=g.files[GFILE];let txt=f.content;if(f.truncated)txt=await (await fetch(f.raw_url,{cache:"no-store"})).text();
       before=txt;try{mergeData(JSON.parse(txt))}catch(_){}}
-    migrate27();
+    await pomoRead(g);migrate27();
     const out=stable({app:"daily-check",v:1,lists:D.lists,days:D.days,tombs:D.tombs,todos:D.todos,settings:syncSettings(),tdone:D.tdone,shop:D.shop});
     if(out!==before){
       if(g)await ghFetch("/gists/"+g.id,{method:"PATCH",body:JSON.stringify({files:{[GFILE]:{content:out}}})});
@@ -476,7 +493,7 @@ async function sync(){
     }
     const d=new Date();setSync("同期済み "+d.getHours()+":"+pad(d.getMinutes()),"ok");
     $("syncNote").textContent="同期できています（リスト"+Object.keys(D.lists).length+"件）。"+(gh.borrowed?"よみあげノートのトークンを使っています。":"");
-    render();pushNative();
+    render();pushNative();pomoMirror();
   }catch(e){setSync("同期エラー","err");$("syncNote").textContent="同期できませんでした："+(e.message||"通信エラー")+"。電波やトークンを確認してください。"}
   finally{syncing=false;if(again){again=false;sync()}}
 }
@@ -496,7 +513,7 @@ function pushNative(){
     if(prog!==lastProg){lastProg=prog;N.setProgress(prog)}
   }catch(e){}
 }
-window.__dcOpen=id=>{if(id===R2)id=HIRU;if(D.lists[id]){S.listId=id;S.date=todayStr();LS.set("dc.list",id);render();scrollTo(0,0)}};
+window.__dcOpen=id=>{if(id===R2)id=HIRU;if(D.lists[id]){S.listId=id;S.date=todayStr();LS.set("dc.list",id);S.mode="check";render();scrollTo(0,0)}};
 window.__dcShare=text=>{const l=cur();if(!l)return;$("add-text").value=String(text).split("\n")[0].slice(0,200);$("add-detail").value=String(text).split("\n").slice(1).join("\n").trim();$("addblock").scrollIntoView({behavior:"smooth"});toast("共有された文章を追加欄に入れました")};
 
 /* ---------- toast ---------- */
@@ -601,7 +618,8 @@ window.addEventListener("message",e=>{
   else if(m.type==="added")toast(m.dup?"すでにポモドーロの残タスクにあります":"🍅 ポモドーロの残タスクに追加しました");
   if(m.type==="hello"&&m.empty)pomoRestore();
   if(m.type==="hello"){const k=(D.settings.gemini||{}).key;if(k)pomoSend("gemini",{key:k})}
-  if(m.type==="backup"&&m.data)pomoBackup(m.data);
+  if(m.type==="backup"&&m.data){pomoBackup(m.data);if(pomoSet(m.data)&&S.mode==="todo"&&!S.tOpen&&!S.tWork)renderTodo()}
+  if(m.type==="hello")pomoMirror();
   if(m.type==="restored")toast("🍅 ポモドーロのデータをバックアップから復元しました");
 });
 /* ポモドーロの残タスク → 個人TODOに追加。同じ文のTODOがあれば増やさず、それと結び付ける */
@@ -620,6 +638,20 @@ function pomoDelTodo(m){
   if(x&&String(m.id).startsWith("pm")){pushHist("連携取り消し："+x.text,JSON.stringify(D.todos));D.tombs[x.id]=Date.now();delete D.todos[x.id];if(S.tOpen===x.id)S.tOpen=null;touchTodos();if(S.mode==="todo"&&!S.tOpen)renderTodo();toast("🍅 ポモドーロ側で連携を取り消しました")}
   pomoSend("todoRemoved",{ref:m.ref});pomoSynced();
 }
+/* ポモドーロの残タスクを、TODO画面に小さく出す。PCでは拡張から、スマホではGistの控えから読む。番号を押すとTODOへ移る */
+let PR=LS.get("dc.pomor",null);const nkT=s=>String(s).replace(/\s+/g,"");
+function pomoSet(d){if(!d||!Array.isArray(d.todos)||(PR&&(+d.savedAt||0)<(+PR.at||0)))return false;const n={at:+d.savedAt||0,todos:d.todos.filter(x=>x&&x.id&&x.title).map(x=>({id:String(x.id),title:String(x.title).slice(0,100),src:x.src?String(x.src):"",c:+x.createdAt||0}))};const ch=JSON.stringify(n)!==JSON.stringify(PR);PR=n;LS.set("dc.pomor",n);return ch}
+async function pomoRead(g){const f=g&&g.files&&g.files[PFILE];if(!f)return;try{let x=f.content;if(f.truncated)x=await (await fetch(f.raw_url,{cache:"no-store"})).text();pomoSet(JSON.parse(x))}catch(e){}}
+const pomoTid=t=>t.src.startsWith("dc:")?t.src.slice(3):"pm"+t.id;
+const pomoRest=()=>{if(!PR)return[];const tx=new Set(Object.values(D.todos).map(x=>nkT(x.text)));return PR.todos.filter(t=>{const id=pomoTid(t),dn=D.tdone[id];return !D.todos[id]&&!tx.has(nkT(t.title))&&!(dn&&dn.date&&dn.updated>t.c)})};
+function pomoHTML(){if(!PR)return "";const l=pomoRest(),d=new Date(PR.at),day=fmt(d)===todayStr()?"":(d.getMonth()+1)+"/"+d.getDate()+" ";
+  return `<div class="prest"><h4>🍅 ポモドーロ残タスク ${l.length}件<span>${day}${d.getHours()}:${pad(d.getMinutes())}時点</span></h4>${l.length?`<div class="pgrid">${l.map((t,i)=>`<div class="pc"><button class="pn" data-act="t-pin" data-id="${esc(t.id)}" aria-label="${esc(t.title)}をTODOへ移す">${i+1}</button><span title="${esc(t.title)}">${esc(t.title)}</span></div>`).join("")}</div>`:'<div class="note">残っていません</div>'}</div>`}
+function pomoTake(pid){const t=PR&&PR.todos.find(x=>x.id===pid);if(!t)return;const id=pomoTid(t);if(D.todos[id])return;
+  const before=JSON.stringify(D.todos);delete D.tombs[id];delete D.tdone[id];
+  D.todos[id]={id,text:t.title,due:"",added:t.c?fmt(new Date(t.c)):todayStr(),status:"",order:Object.values(D.todos).reduce((a,x)=>Math.max(a,x.order||0),0)+1,updated:Date.now()};
+  pushHist("ポモドーロから："+t.title,before);S.tMsg="";touchTodos();toast("TODOへ移しました");renderTodo()}
+// 拡張のある画面で、連携中と完了の状態をポモドーロへ渡す（スマホで押した分も、PCで開いた時に反映される）
+function pomoMirror(){if(!POMO.on)return;const done={};for(const id in D.tdone)if(D.tdone[id].date&&!D.todos[id])done[id]=D.tdone[id].updated;pomoSend("mirror",{live:Object.keys(D.todos).filter(x=>x.startsWith("pm")),done})}
 let psT=null;
 function pomoSynced(){clearInterval(psT);const t0=Date.now();psT=setInterval(()=>{if(gh.token&&(syncing||Date.now()-t0<2500)&&Date.now()-t0<14000)return;clearInterval(psT);pomoSend("todoSynced")},300)}
 /* ポモドーロのデータを同じGistの別ファイルにバックアップ（拡張を入れ直しても毎日チェックを開けば自動で戻る） */
@@ -783,13 +815,18 @@ function renderTodo(){
   h+=`<tr class="pin"><td class="no">★</td><td>神様の奇跡 3000万円達成</td><td class="due">/</td><td class="st">継続中</td>${POMO.on?"<td></td>":""}</tr></tbody></table>`;
   h+=`<div class="tin"><div class="tbox"><textarea id="t-input" placeholder="例：歯医者の予約 金曜まで　／　3完了"></textarea></div>${micOK()?`<button class="mic ${S.listening?"on":""}" data-act="t-mic" aria-label="音声入力">🎤</button>`:""}<button class="btn pri tsend" data-act="t-send" ${S.tBusy?"disabled":""}>${S.tBusy?"処理中":"送信"}</button></div>`;
   if(S.tMsg)h+=`<div class="tres"><div>${esc(S.tMsg)}</div></div>`;
-  if(S.tHist.length)h+=`<div class="thist"><h4>最近の変更（戻すと、それ以降の変更もまとめて戻ります）</h4>`+S.tHist.map((x,i)=>`<div class="hrow"><span class="tm">${esc(x.tm)}</span><span class="lb">${esc(x.label)}</span><button class="btn" data-act="t-undo" data-i="${i}">戻す</button></div>`).join("")+`</div>`;
-  h+=`<details style="margin:18px 0 0"><summary>AIの設定（Gemini）</summary><div class="form"><label>Gemini APIキー${key?"（設定済み）":""}<input class="in" id="g-key" autocomplete="off" spellcheck="false" placeholder="AQ.… または AIza…" value=""></label>
+  h+=pomoHTML()+histHTML(S.tHist,"t-undo");
+  h+=homeUI()+`<details style="margin:18px 0 0"><summary>AIの設定（Gemini）</summary><div class="form"><label>Gemini APIキー${key?"（設定済み）":""}<input class="in" id="g-key" autocomplete="off" spellcheck="false" placeholder="AQ.… または AIza…" value=""></label>
     <div class="inl"><button class="btn pri" data-act="g-save">保存</button>${key?'<button class="btn" data-act="g-clear">キーを消す</button>':""}</div>
     <div class="note">キーは aistudio.google.com/apikey で作れます（使えないときは「新しいプロジェクト」でキーを作り直す）。同期しているPC・スマホすべてで使えます。未設定でも「3完了」「追記 ○○」の形なら反映します。</div></div></details>`;
   const keepVal=$("t-input")?$("t-input").value:"";$("todoview").innerHTML=h;$("t-input").value=keepVal;
 }
-function touchTodos(){persist();schedulePush()}
+// 最近の変更：1画面に収まるよう最新の1件だけ出し、残りは畳む。押した変更だけが戻る
+function histHTML(l,act){if(!l.length)return "";const row=(x,i)=>`<div class="hrow"><span class="tm">${esc(x.tm)}</span><span class="lb">${esc(x.label)}</span>${x.done?'<span class="tm">戻し済み</span>':x.no?"":`<button class="btn" data-act="${act}" data-i="${i}">${x.un?"やり直す":"戻す"}</button>`}</div>`;
+  return `<div class="thist"><h4>最近の変更（押した変更だけ戻ります）</h4>${row(l[0],0)}${l.length>1?`<details class="more" ${S.hOpen?"open":""} data-hm><summary>ほか${l.length-1}件</summary>${l.slice(1).map((x,i)=>row(x,i+1)).join("")}</details>`:""}</div>`}
+const HOME=()=>LS.get("dc.home","check")==="todo"?"todo":"check";
+const homeUI=()=>`<div class="inl" style="margin:16px 0 0"><span class="note" style="margin:0">最初に出す画面</span><span class="wseg hsw"><button data-act="home" data-v="check" class="${HOME()==="check"?"on":""}">チェック</button><button data-act="home" data-v="todo" class="${HOME()==="todo"?"on":""}">TODO</button></span></div>`;
+function touchTodos(){closeHist();persist();schedulePush();pomoMirror()}
 function applyOps(ops,extra){
   const arr=todoArr(),before=JSON.stringify(D.todos),now=Date.now(),log=[];let maxO=arr.reduce((m,t)=>Math.max(m,t.order||0),0);
   for(const o of ops||[]){
@@ -905,71 +942,106 @@ async function sendTodo(){
   finally{S.tBusy=false;renderTodo()}
 }
 
-/* ---------- 仕事用TODO（会社PCのポモドーロTODOと連動。個人データのGistには入れず、AIにも送らない） ---------- */
-const b64e=s=>{const u=new TextEncoder().encode(s);let r="";for(let i=0;i<u.length;i+=8192)r+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(r)};
-const b64d=s=>new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g,"")),c=>c.charCodeAt(0)));
-async function wkApi(cfg,path,body){
-  let r;try{r=await fetch("https://api.github.com/repos/"+cfg.repo+path,{cache:"no-store",method:body?"PUT":"GET",headers:Object.assign({"Authorization":"Bearer "+cfg.token,"Accept":"application/vnd.github+json"},body?{"Content-Type":"application/json"}:{}),body:body?JSON.stringify(body):undefined})}
-  catch(e){throw new Error("GitHubに接続できません（電波、または職場のネットワークで許可されていない可能性）")}
-  if(r.status===401)throw new Error("トークンが無効か期限切れです");
-  if(r.status===403)throw new Error("トークンに書き込み権限がありません");
-  return r;
+/* ---------- 仕事用TODO＝Todoistのインボックスそのもの（会社PCのポモドーロTODOも同じTodoistを見る） ----------
+   個人データのGistには入れず、AIにも送らない。トークンはこの端末だけに保存する。
+   変更は「命令の列」（TD.q）に貯めて順に送る。命令ごとの uuid をTodoistが覚えるので、通信が切れて送り直しても二重にならない。
+   画面に出すのは、Todoistから読んだ内容（TD.base）に、まだ送れていない命令を重ねた物（tdV） */
+const TDU="https://api.todoist.com/api/v1/sync";
+let TD=Object.assign({token:"",pid:"",at:0,secs:[],base:{},q:[]},LS.get("dc.td",{}));
+let tdV={},tdBusy=false,tdAgain=false,tdTm=null,tdMsg="",tdNext=0;
+S.tWork=LS.get("dc.twork",false);S.wHist=LS.get("dc.whist2",[]);
+const tdUid=()=>crypto.randomUUID?crypto.randomUUID():"10000000-1000-4000-8000-100000000000".replace(/[018]/g,c=>(+c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>+c/4).toString(16));
+const tdT=id=>tdV[id];
+const wkDate=s=>/^\d{4}-\d{2}-\d{2}/.test(s||"")?String(s).slice(0,10):"";
+const tdItem=r=>({id:String(r.id),text:String(r.content||""),note:String(r.description||""),due:r.due?wkDate(r.due.date):"",rec:!!(r.due&&r.due.is_recurring),pri:+r.priority||1,sec:r.section_id?String(r.section_id):"",par:r.parent_id?String(r.parent_id):"",ord:+r.child_order||0,added:r.added_at?fmt(new Date(r.added_at)):todayStr()});
+function tdApply(m,o){const a=o.args,x=m[a.id];
+  if(o.type==="item_add")m[o.temp_id]={id:o.temp_id,text:a.content,note:a.description||"",due:a.due?a.due.date:"",rec:false,pri:a.priority||1,sec:a.section_id||"",par:"",ord:o.ord||1e6,added:o.added||todayStr()};
+  else if(o.type==="item_reorder")a.items.forEach(i=>{if(m[i.id])m[i.id].ord=i.child_order});
+  else if(o.type==="item_uncomplete"){if(o.keep&&!x)m[a.id]=clone(o.keep)}
+  else if(!x)return;
+  else if(o.type==="item_update"){if("content" in a)x.text=a.content;if("description" in a)x.note=a.description;if("priority" in a)x.pri=a.priority;if("due" in a)x.due=a.due?a.due.date:""}
+  else if(o.type==="item_move")x.sec=a.section_id||"";
+  else if(o.type==="item_close"||o.type==="item_delete")delete m[a.id]}
+function tdView(){tdV=clone(TD.base);TD.q.forEach(o=>tdApply(tdV,o))}
+const tdStore=()=>LS.set("dc.td",TD);
+// 以前「この端末だけ」に入れていた仕事のTODOを引き継ぐ（つないだ時にTodoistへ追加される）
+{const W=LS.get("dc.work",null);if(W&&W.tasks&&!LS.get("dc.workMoved",false)){Object.values(W.tasks).filter(t=>t&&t.text&&!t.done).sort((a,b)=>(a.ord||0)-(b.ord||0)).forEach((t,i)=>TD.q.push({type:"item_add",uuid:tdUid(),temp_id:tdUid(),ord:1e6+i,added:t.added,args:Object.assign({content:t.text,priority:t.pri===1?4:1},t.due?{due:{date:t.due}}:{})}));LS.set("dc.workMoved",true);tdStore()}}
+tdView();
+const tdSecOK=id=>TD.secs.some(s=>s.id===id);
+const wIn=sec=>Object.values(tdV).filter(t=>(tdSecOK(t.sec)?t.sec:"")===sec).sort((a,b)=>a.ord-b.ord||(a.added<b.added?-1:1));
+const wPerm=sec=>{const s=TD.secs.find(x=>x.id===sec);return !!s&&s.title.trim()==="日常業務"};   // 会社ポモドーロと同じ決まり：日常業務は完了にしない
+const wArr=()=>["",...TD.secs.map(s=>s.id)].flatMap(k=>wIn(k));
+const wSeg=()=>`<div class="wseg"><button data-act="w-seg" data-w="" class="${S.tWork?"":"on"}">個人</button><button data-act="w-seg" data-w="1" class="${S.tWork?"on":""}">仕事 ${wIn("").length||""}</button></div>`;
+const wkStat=()=>!TD.token?"Todoistと未接続（この端末だけに保存。つなぐと追加されます）":tdMsg?"⚠ "+tdMsg+(TD.q.length?"（未送信"+TD.q.length+"件は残っています）":""):TD.at?"Todoistと同期 "+new Date(TD.at).getHours()+":"+pad(new Date(TD.at).getMinutes())+(TD.q.length?"・送信中":""):"接続中…";
+function tdPush(...ops){for(const o of ops){o.uuid=tdUid();TD.q.push(o);tdApply(tdV,o)}tdStore();tdLater()}
+function wLog(label,undo){S.wHist.unshift({label,undo,no:!undo,tm:tmNow()});S.wHist=S.wHist.slice(0,5);LS.set("dc.whist2",S.wHist)}
+const tdPlace=sec=>sec?{section_id:sec}:TD.pid?{project_id:TD.pid}:{};
+function tdAdd(text,o){const id=tdUid();o=o||{};tdPush({type:"item_add",temp_id:id,ord:Object.values(tdV).reduce((m,t)=>Math.max(m,t.ord),0)+1,added:o.added,args:Object.assign({content:text},o.note?{description:o.note}:{},o.pri>1?{priority:o.pri}:{},o.due?{due:{date:o.due}}:{},tdPlace(o.sec))});return id}
+function tdDone(t){tdPush({type:"item_close",args:{id:t.id}});wLog("完了："+t.text,t.rec?null:[{type:"item_uncomplete",args:{id:t.id},keep:t}])}
+function tdDel(t){tdPush({type:"item_delete",args:{id:t.id}});wLog("削除："+t.text,[{re:t}])}
+function tdEdit(t,n,quiet){const o=clone(t),a={},b={};if("text" in n&&n.text!==t.text){a.content=n.text;b.content=o.text}if("note" in n&&n.note!==t.note){a.description=n.note;b.description=o.note}if("pri" in n&&n.pri!==t.pri){a.priority=n.pri;b.priority=o.pri}
+  if("due" in n&&n.due!==t.due&&!t.rec){a.due=n.due?{date:n.due}:null;b.due=o.due?{date:o.due}:null}
+  const u=[];if(Object.keys(a).length){tdPush({type:"item_update",args:Object.assign({id:t.id},a)});u.push({type:"item_update",args:Object.assign({id:t.id},b)})}
+  if("sec" in n&&n.sec!==t.sec){tdPush({type:"item_move",args:Object.assign({id:t.id},tdPlace(n.sec))});u.push({type:"item_move",args:Object.assign({id:t.id},tdPlace(o.sec))})}
+  if(u.length&&!quiet)wLog("変更："+(n.text||t.text),u);return u.length}
+function tdMove(id,sec,ids){const t=tdV[id];if(!t)return;const o=clone(t),was=wIn(sec).map(x=>[x.id,x.ord]),u=[];if((tdSecOK(t.sec)?t.sec:"")!==sec){tdPush({type:"item_move",args:Object.assign({id},tdPlace(sec))});u.push({type:"item_move",args:Object.assign({id},tdPlace(o.sec))})}
+  tdPush({type:"item_reorder",args:{items:ids.map((x,i)=>({id:x,child_order:i+1}))}});u.push({type:"item_reorder",args:{items:[...was,[id,o.ord]].filter((x,i,l)=>l.findIndex(y=>y[0]===x[0])===i).map(x=>({id:x[0],child_order:x[1]}))}});wLog("移動："+t.text,u)}
+function wUndo(i){const h=S.wHist[i];if(!h||h.done||!h.undo)return;for(const u of h.undo){if(u.re)tdAdd(u.re.text,u.re);else tdPush(clone(u))}h.done=1;LS.set("dc.whist2",S.wHist)}
+// 送った仮の番号を、Todoistが付けた番号に差し替える
+function tdMap(mp){if(!mp||!Object.keys(mp).length)return;const f=s=>{for(const k in mp)s=s.split(k).join(String(mp[k]));return s};TD.q=JSON.parse(f(JSON.stringify(TD.q)));S.wHist=JSON.parse(f(JSON.stringify(S.wHist)));LS.set("dc.whist2",S.wHist);if(S.tOpen&&mp[S.tOpen])S.tOpen=String(mp[S.tOpen])}
+async function tdCall(body){
+  let r;const tk=TD.token,ac=new AbortController(),tm=setTimeout(()=>ac.abort(),25000);
+  try{r=await fetch(TDU,{method:"POST",cache:"no-store",signal:ac.signal,headers:{"Authorization":"Bearer "+tk,"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams(body)})}
+  catch(e){throw new Error("Todoistに接続できません（電波を確認）")}finally{clearTimeout(tm)}
+  if(r.status===401||r.status===403)throw new Error("Todoistのトークンが無効です。下の設定で入れ直してください");
+  if(r.status===429)throw new Error("Todoistの利用回数の上限です。少し待って再試行します");
+  if(!r.ok)throw new Error("Todoistエラー "+r.status);
+  return r.json();
 }
-async function wkGet(cfg){ // {doc,sha}。未作成なら doc=null
-  const r=await wkApi(cfg,"/contents/work-todo.json");
-  if(r.status===404){const q=await wkApi(cfg,"");if(!q.ok)throw new Error("保存先 "+cfg.repo+" が見つからないか、トークンの対象外です");return{doc:null,sha:undefined}}
-  if(!r.ok)throw new Error("GitHubエラー "+r.status);
-  const j=await r.json();let doc;try{doc=JSON.parse(b64d(j.content))}catch(e){}
-  if(!doc||doc.app!=="work-todo"||typeof doc.tasks!=="object")throw new Error("保存データを読めないため、上書きせず停止しました");
-  return{doc,sha:j.sha};
+async function tdRead(){
+  const j=await tdCall({sync_token:"*",resource_types:'["items","sections","projects"]'});
+  if(!Array.isArray(j.items)||!Array.isArray(j.projects))throw new Error("Todoistの応答を読めません");
+  const p=j.projects.find(x=>x.inbox_project)||j.projects.find(x=>/^(inbox|インボックス)$/i.test(x.name));if(!p)throw new Error("インボックスが見つかりません");
+  const pid=String(p.id),b={};j.items.forEach(r=>{if(String(r.project_id)===pid&&!r.checked&&!r.is_deleted)b[String(r.id)]=tdItem(r)});
+  return{pid,base:b,secs:(j.sections||[]).filter(s=>String(s.project_id)===pid&&!s.is_deleted&&!s.is_archived).sort((x,y)=>(x.section_order||0)-(y.section_order||0)).map(s=>({id:String(s.id),title:String(s.name)}))};
 }
-async function wkPut(cfg,doc,sha){const r=await wkApi(cfg,"/contents/work-todo.json",{message:"sync",content:b64e(JSON.stringify(doc)),sha});if(r.status===409||r.status===422)return false;if(!r.ok)throw new Error("GitHubエラー "+r.status);return true}
-const wkDate=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||"")?s:"";
-function wkClean(r,id){return r&&typeof r.text==="string"&&r.text?{id,text:r.text.slice(0,300),due:wkDate(r.due),added:wkDate(r.added)||"2026-01-01",pri:[1,2,3,4].includes(r.pri)?r.pri:4,done:+r.done||0,ord:+r.ord||0,updated:+r.updated||0}:null}
-const wkStable=o=>o&&typeof o==="object"?"{"+Object.keys(o).sort().map(k=>JSON.stringify(k)+":"+wkStable(o[k])).join(",")+"}":JSON.stringify(o);
-const wkSame=(a,b)=>!!a&&wkStable({t:a.tasks,d:a.tombs||{}})===wkStable({t:b.tasks,d:b.tombs});
-const wkRepoOK=s=>/^[\w.-]+\/[\w.-]+$/.test(s);
-const WK_KEEP=30*864e5,WK_TOMB=120*864e5,WK_REPO="iadocx-sudo/work-todo";
-
-let W=LS.get("dc.work",null);if(!W||!W.tasks)W={tasks:{},tombs:{}};
-let wk=Object.assign({token:"",repo:WK_REPO},LS.get("dc.wk",{})),wkBusy=false,wkAgain=false,wkT=null,wkMsg="",wkOk="",wkNext=0;
-S.tWork=LS.get("dc.twork",false);S.wHist=LS.get("dc.whist",[]);
-const wArr=()=>Object.values(W.tasks).filter(t=>!t.done).sort((a,b)=>(a.ord||0)-(b.ord||0));
-const wSeg=()=>`<div class="wseg"><button data-act="w-seg" data-w="" class="${S.tWork?"":"on"}">個人</button><button data-act="w-seg" data-w="1" class="${S.tWork?"on":""}">仕事 ${wArr().length||""}</button></div>`;
-const wkStat=()=>!wk.token?"会社PCとの連動：未設定（この端末だけに保存）":wkMsg?"連動エラー："+wkMsg:wkOk?"会社PCと連動中（"+wkOk+" 同期）":"接続中…";
-function wSave(label,before){if(label){const d=new Date(),pv=JSON.parse(before),df={};for(const id of new Set([...Object.keys(pv),...Object.keys(W.tasks)]))if(JSON.stringify(pv[id])!==JSON.stringify(W.tasks[id]))df[id]=pv[id]||null;S.wHist.unshift({label,df,tm:(d.getMonth()+1)+"/"+d.getDate()+" "+d.getHours()+":"+pad(d.getMinutes())});S.wHist=S.wHist.slice(0,5);LS.set("dc.whist",S.wHist)}LS.set("dc.work",W);wkLater()}
-function wkMerge(R){
-  const n=Date.now(),o=wkStable(W),tb=Object.assign({},W.tombs),ts={};for(const k in R.tombs||{})tb[k]=Math.max(tb[k]||0,+R.tombs[k]||0);
-  for(const src of [R.tasks,W.tasks])for(const id in src){const r=wkClean(src[id],id);if(r&&(!ts[id]||r.updated>ts[id].updated))ts[id]=r}
-  for(const id in ts)if((tb[id]||0)>=ts[id].updated||(ts[id].done&&ts[id].done<n-WK_KEEP))delete ts[id];else delete tb[id];
-  for(const k in tb)if(tb[k]<n-WK_TOMB)delete tb[k];
-  W={tasks:ts,tombs:tb};LS.set("dc.work",W);return wkStable(W)!==o;
+async function tdSync(){
+  if(!TD.token)return;if(tdBusy){tdAgain=true;return}tdBusy=true;const tk=TD.token,first=!TD.at;let err="";
+  const take=R=>{TD.pid=R.pid;TD.base=R.base;TD.secs=R.secs;TD.at=Date.now()};
+  try{
+    if(first){const R=await tdRead();if(TD.token!==tk)return;take(R);                        // 初めてつないだ時：同じ件名がTodoistにあれば、二重に足さず結び付ける
+      const mp={},tx={};Object.values(R.base).forEach(x=>tx[nkT(x.text)]=x.id);TD.q=TD.q.filter(o=>{if(o.type!=="item_add")return true;const id=tx[nkT(o.args.content)];if(id){mp[o.temp_id]=id;return false}if(!o.args.section_id&&!o.args.project_id)o.args.project_id=R.pid;return true});tdMap(mp);tdStore()}
+    while(TD.q.length){
+      const n=Math.min(TD.q.length,80),cmds=TD.q.slice(0,n).map(o=>({type:o.type,uuid:o.uuid,temp_id:o.temp_id,args:o.args}));
+      const j=await tdCall({commands:JSON.stringify(cmds)}),st=j.sync_status||{};if(TD.token!==tk)return;
+      if(!cmds.every(c=>c.uuid in st))throw new Error("Todoistの応答を読めません");
+      cmds.forEach(c=>{if(st[c.uuid]!=="ok"&&!err)err=(st[c.uuid]&&st[c.uuid].error)||"不明"});
+      TD.q=TD.q.slice(n);tdMap(j.temp_id_mapping);tdStore();
+    }
+    const R=await tdRead();if(TD.token!==tk)return;take(R);tdStore();tdMsg=err?"一部を反映できませんでした（"+err+"）":"";tdNext=Date.now()+6e4;
+  }catch(e){tdMsg=e.message;tdNext=Date.now()+12e4}
+  finally{tdBusy=false;tdView();if(S.mode==="todo"&&!S.tOpen)render();const x=$("wkst");if(x)x.textContent=wkStat();if(tdAgain){tdAgain=false;if(!tdMsg||err)tdLater()}}
 }
-async function wkSync(){
-  if(!wk.token)return;if(wkBusy){wkAgain=true;return}wkBusy=true;let ch=false;
-  try{let ok=false;for(let i=0;i<4&&!ok;i++){const{doc,sha}=await wkGet(wk);if(!wk.token)return;ch=wkMerge(doc||{tasks:{},tombs:{}})||ch;const out={app:"work-todo",v:1,tasks:clone(W.tasks),tombs:clone(W.tombs)};ok=wkSame(doc,out)||await wkPut(wk,out,sha)}
-    if(!ok)throw new Error("混み合っています。次回に再試行します");const d=new Date();wkOk=d.getHours()+":"+pad(d.getMinutes());wkMsg="";wkNext=Date.now()+6e4}
-  catch(e){wkMsg=e.message;wkNext=Date.now()+3e5}
-  finally{wkBusy=false;if(ch&&S.mode==="todo")render();const x=$("wkst");if(x)x.textContent=wkStat();if(wkAgain){wkAgain=false;if(!wkMsg)wkLater()}}
-}
-function wkLater(){if(!wk.token)return;clearTimeout(wkT);wkT=setTimeout(wkSync,1500)}
-setInterval(()=>{if(wk.token&&!document.hidden&&Date.now()>wkNext)wkSync()},15e3);
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)wkLater()});
+function tdLater(ms){if(!TD.token)return;clearTimeout(tdTm);tdTm=setTimeout(tdSync,ms||700)}
+setInterval(()=>{if(TD.token&&!document.hidden&&S.mode==="todo"&&Date.now()>tdNext)tdSync()},10e3);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)tdLater()});window.addEventListener("online",()=>tdLater());
 function renderWork(){
-  const arr=wArr(),foc=document.activeElement&&document.activeElement.id==="t-input";
-  let h=wSeg()+`<table class="ttab"><thead><tr><th>No</th><th>仕事のTODO</th><th>期限</th><th>滞留</th></tr></thead><tbody>`;
-  arr.forEach((t,i)=>{const im=t.pri===1,ds=daysSince(t.added),id=esc(t.id);
-    h+=`<tr class="trow" data-act="w-open" data-id="${id}"><td class="no"><button class="nobox" data-act="w-done" data-id="${id}" aria-label="${i+1}番を完了にする">${i+1}</button></td><td><div class="tcell"><span class="ttx ${im?"imp":""}">${esc(t.text)}</span><button class="impbtn ${im?"on":""}" data-act="w-imp" data-id="${id}" aria-pressed="${im}">${im?"重要":"＋重要"}</button></div></td><td class="due ${t.due&&t.due<todayStr()?"over":""}">${fmtDue(t.due)}</td><td class="st ${ds>=7?"late":""}">${ds}日</td></tr>`;
-    if(S.tOpen===t.id)h+=`<tr><td colspan="4"><div class="form" style="margin:0"><label>TODO<input class="in" id="te-text" value="${esc(t.text)}"></label><label>期限（空欄なら /）<input class="in" type="date" id="te-due" value="${esc(t.due)}"></label><label>掲載日（滞留日数の起点）<input class="in" type="date" id="te-add" value="${esc(t.added)}"></label>
-      <div class="inl"><button class="btn" data-act="w-up" data-id="${id}" ${i===0?"disabled":""}>↑</button><button class="btn" data-act="w-down" data-id="${id}" ${i===arr.length-1?"disabled":""}>↓</button><button class="btn del" data-act="w-del" data-id="${id}">削除</button><span class="spacer"></span><button class="btn pri" data-act="w-save" data-id="${id}">保存</button></div></div></td></tr>`});
-  if(!arr.length)h+=`<tr><td colspan="4" style="color:var(--muted)">仕事のTODOはまだありません</td></tr>`;
-  h+=`</tbody></table><div class="tin"><div class="tbox"><textarea id="t-input" placeholder="例：議事録の送付 金曜まで　／　3完了"></textarea></div>${micOK()?`<button class="mic ${S.listening?"on":""}" data-act="t-mic" aria-label="音声入力">🎤</button>`:""}<button class="btn pri tsend" data-act="t-send">送信</button></div>`;
-  h+=`<div class="note" id="wkst" style="margin-top:10px">${esc(wkStat())}</div>`;
-  if(S.wHist.length)h+=`<div class="thist"><h4>最近の変更（押した変更だけ戻します）</h4>`+S.wHist.map((x,i)=>`<div class="hrow"><span class="tm">${esc(x.tm)}</span><span class="lb">${esc(x.label)}</span><button class="btn" data-act="w-undo" data-i="${i}">戻す</button></div>`).join("")+`</div>`;
-  h+=`<details style="margin:18px 0 0"><summary>会社PCとの連動設定</summary><div class="form"><label>保存先（GitHubの非公開リポジトリ）<input class="in" id="te-wrepo" autocomplete="off" spellcheck="false" value="${esc(wk.repo)}"></label><label>トークン${wk.token?"（設定済み）":""}<input class="in" type="password" id="te-wtoken" autocomplete="off" placeholder="github_pat_…"></label>
-    <div class="inl"><button class="btn pri" data-act="w-link">連動する</button>${wk.token?'<button class="btn" data-act="w-unlink">やめる</button>':""}</div>
-    <div class="note">件名・期限・掲載日・重要・完了だけを、会社PCのポモドーロTODOとやり取りします。個人TODOとは別の保存先で、AIには送りません。</div></div></details>`;
-  const v=$("t-input")?$("t-input").value:"";$("todoview").innerHTML=h;$("t-input").value=v;if(foc)$("t-input").focus();
+  if(S.hold){S.pend=true;return}
+  const foc=document.activeElement&&document.activeElement.id==="t-input";let n=0;
+  const row=t=>{const im=t.pri===4,pm=wPerm(t.sec),ds=daysSince(t.added),id=esc(t.id),nt=t.note.split("\n").find(x=>x.trim())||"";n++;
+    let h=`<tr class="trow" data-act="w-open" data-id="${id}"><td class="no"><span class="tno"><span class="grip" title="つかんで移動">⠿</span><button class="nobox" data-act="w-done" data-id="${id}" aria-label="${pm?"常設":n+"番を完了にする"}">${pm?"↻":n}</button></span></td><td><div class="tcell"><div class="wtx"><span class="ttx ${im?"imp":""}">${esc(t.text)}</span>${nt?`<div class="wnote">${esc(nt)}</div>`:""}</div><button class="impbtn ${im?"on":""}" data-act="w-imp" data-id="${id}" aria-pressed="${im}">${im?"重要":"＋重要"}</button></div></td><td class="due ${t.due&&t.due<todayStr()?"over":""}">${t.rec?"🔁":""}${fmtDue(t.due)}</td><td class="st ${ds>=7&&!pm?"late":""}">${pm?"常設":ds+"日"}</td></tr>`;
+    if(S.tOpen===t.id)h+=`<tr><td colspan="4"><div class="form" style="margin:0"><label>TODO<input class="in" id="te-text" value="${esc(t.text)}"></label><label>詳細・URL<textarea class="in" id="te-note" rows="3">${esc(t.note)}</textarea></label><label>期限（空欄なら /）<input class="in" type="date" id="te-due" value="${esc(t.due)}" ${t.rec?"disabled":""}></label>${t.rec?'<div class="note">繰り返しの期限はTodoistで変えてください</div>':""}
+      <label>セクション<select class="in" id="te-sec"><option value="">インボックス</option>${TD.secs.map(s=>`<option value="${esc(s.id)}" ${s.id===t.sec?"selected":""}>${esc(s.title)}</option>`).join("")}</select></label>
+      <div class="inl"><button class="btn del" data-act="w-del" data-id="${id}">削除</button><span class="spacer"></span><button class="btn pri" data-act="w-save" data-id="${id}">保存</button></div></div></td></tr>`;return h};
+  const tbl=(sec,head)=>{const l=wIn(sec);return `<table class="ttab" ${head?"":'style="margin-top:4px"'}>${head?"<thead><tr><th>No</th><th>インボックス</th><th>期限</th><th>滞留</th></tr></thead>":""}<tbody class="wl" data-sec="${esc(sec)}">${l.map(row).join("")||'<tr><td colspan="4" class="note">（なし）</td></tr>'}</tbody></table>`};
+  let h=wSeg()+tbl("",true);
+  h+=`<div class="tin"><div class="tbox"><textarea id="t-input" placeholder="例：議事録の送付 金曜まで　／　3完了"></textarea></div>${micOK()?`<button class="mic ${S.listening?"on":""}" data-act="t-mic" aria-label="音声入力">🎤</button>`:""}<button class="btn pri tsend" data-act="t-send">送信</button></div>`;
+  TD.secs.forEach(s=>{h+=`<div class="wsec">${esc(s.title)}<span>${wIn(s.id).length}件</span></div>`+tbl(s.id)});
+  h+=histHTML(S.wHist,"w-undo")+`<div class="note" id="wkst" style="margin-top:10px">${esc(wkStat())}</div>`+homeUI();
+  h+=`<details style="margin:18px 0 0" ${TD.token&&TD.at?"":"open"}><summary>Todoistとの接続</summary><div class="form"><label>APIトークン${TD.token?"（設定済み）":""}<input class="in" type="password" id="te-wtoken" autocomplete="off" placeholder="貼り付け"></label>
+    <div class="inl"><button class="btn pri" data-act="w-link">接続する</button>${TD.token?'<button class="btn" data-act="w-now">今すぐ同期</button><button class="btn" data-act="w-unlink">やめる</button>':""}</div>
+    <div class="note">Todoistの 設定 → 連携機能 → 開発者 → APIトークン をコピーして貼ります。トークンはこの端末だけに保存し、AIには何も送りません。</div></div></details>`;
+  const v=$("t-input")?$("t-input").value:"",tk=$("te-wtoken")?$("te-wtoken").value:"";$("todoview").innerHTML=h;$("t-input").value=v;$("te-wtoken").value=tk;if(foc)$("t-input").focus();
 }
 function wDue(s){ // 末尾の「〜まで」だけを期限として読む
   const z=s.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)),m=z.match(/[\s、,　]*(今日|明日|明後日|月末|今週金曜|[月火水木金土日]曜日?|(\d{1,2})[\/月](\d{1,2})日?)(?:まで(?:に)?|〆)$/);if(!m||m.index===0)return[s,""];
@@ -980,31 +1052,32 @@ function wDue(s){ // 末尾の「〜まで」だけを期限として読む
   else{const w="日月火水木金土".indexOf(k.replace("今週","")[0]);d=addDays(t,(w-new Date(t+"T12:00:00").getDay()+7)%7)}
   return[s.slice(0,m.index).trim(),d];
 }
+
 function sendWork(){
   const el=$("t-input"),text=el.value.trim();if(!text)return;
-  const arr=wArr(),bf=JSON.stringify(W.tasks),now=Date.now(),log=[];let o=Object.values(W.tasks).reduce((m,t)=>Math.max(m,t.ord||0),0);
+  const arr=wArr(),log=[];let pm=0;
   for(const s of text.split(/\n/).map(x=>x.trim()).filter(Boolean)){
     // 物件番号（2716など）を誤って消さないよう「3完了」「3と5完了」の形だけを完了と読む
     const z=s.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248));
-    if(/^\d{1,3}番?(?:[\s、,と・]+\d{1,3}番?)*\s*(?:を|は)?\s*(?:完了|済み?|終わった|おわった|クリア)[。]?$/.test(z)){const ns=[...new Set(z.match(/\d+/g).map(Number))];ns.forEach(n=>{const t=arr[n-1];if(t){t.done=now;t.updated=now;log.push("完了："+t.text)}});continue}
-    const[tx,due]=wDue(s),id=uid("w");W.tasks[id]={id,text:tx.slice(0,300),due,added:todayStr(),pri:4,done:0,ord:++o,updated:now};log.push("追加："+tx);
+    if(/^\d{1,3}番?(?:[\s、,と・]+\d{1,3}番?)*\s*(?:を|は)?\s*(?:完了|済み?|終わった|おわった|クリア)[。]?$/.test(z)){[...new Set(z.match(/\d+/g).map(Number))].forEach(n=>{const t=arr[n-1];if(!t)return;if(wPerm(t.sec)){pm++;return}tdDone(t);log.push(t.text)});continue}
+    const[tx,due]=wDue(s),id=tdAdd(tx.slice(0,300),{due});wLog("追加："+tx,[{type:"item_delete",args:{id}}]);log.push(tx);
   }
-  if(!log.length){toast("その番号のTODOはありません");return}
-  el.value="";wSave(log.join("\n"),bf);toast(log.length+"件反映しました");renderWork();
+  if(!log.length){toast(pm?"日常業務は、完了にせず残します":"その番号のTODOはありません");return}
+  el.value="";toast(log.length+"件反映しました");renderWork();
 }
 function workAct(a,b){
-  const x=W.tasks[b.dataset.id],now=Date.now(),bf=JSON.stringify(W.tasks);
-  if(a==="w-seg"){S.tWork=!!b.dataset.w;LS.set("dc.twork",S.tWork);S.tOpen=null;if(S.tWork)wkLater();renderTodo();return}
-  if(a==="w-link"){const r=$("te-wrepo").value.trim(),k=$("te-wtoken").value.trim()||wk.token;if(!wkRepoOK(r)||!k){toast("保存先とトークンを入れてください");return}wk={token:k,repo:r};LS.set("dc.wk",wk);wkMsg="";wkOk="";renderWork();wkSync();return}
-  if(a==="w-unlink"){wk.token="";wkMsg="";LS.set("dc.wk",wk);renderWork();return}
-  if(a==="w-undo"){const i=+b.dataset.i,h=S.wHist[i];if(!h)return;for(const id in h.df){if(h.df[id]){W.tasks[id]=Object.assign({},h.df[id],{updated:now});delete W.tombs[id]}else{W.tombs[id]=now;delete W.tasks[id]}}S.wHist.splice(i,1);LS.set("dc.whist",S.wHist);wSave();renderWork();toast("戻しました");return}
+  const x=tdV[b.dataset.id];
+  if(a==="w-seg"){S.tWork=!!b.dataset.w;LS.set("dc.twork",S.tWork);S.tOpen=null;if(S.tWork)tdLater(50);renderTodo();return}
+  if(a==="w-link"){const k=$("te-wtoken").value.trim();if(!k&&!TD.token){toast("トークンを貼り付けてください");return}if(k&&k!==TD.token){TD.token=k;TD.at=0;TD.base={};TD.secs=[];$("te-wtoken").value=""}tdMsg="";tdStore();tdView();renderWork();tdSync();return}
+  if(a==="w-now"){toast("同期しています…");tdSync();return}
+  if(a==="w-unlink"){TD.token="";tdMsg="";tdStore();renderWork();toast("接続をやめました");return}
+  if(a==="w-undo"){wUndo(+b.dataset.i);renderWork();toast("この変更だけを戻しました");return}
   if(!x)return;
   if(a==="w-open"){S.tOpen=S.tOpen===x.id?null:x.id;renderWork();return}
-  if(a==="w-done"){x.done=now;x.updated=now;S.tOpen=null;wSave("完了："+x.text,bf)}
-  if(a==="w-imp"){x.pri=x.pri===1?4:1;x.updated=now;wSave()}
-  if(a==="w-del"){W.tombs[x.id]=now;delete W.tasks[x.id];S.tOpen=null;wSave("削除："+x.text,bf)}
-  if(a==="w-save"){const tx=$("te-text").value.trim();if(!tx){toast("TODOを入れてください");return}x.text=tx;x.due=$("te-due").value;x.added=$("te-add").value||x.added;x.updated=now;S.tOpen=null;wSave("変更："+tx,bf)}
-  if(a==="w-up"||a==="w-down"){const l=wArr(),i=l.indexOf(x),u=a==="w-up",p=l[u?i-1:i+1],q=l[u?i-2:i+2];if(!p)return;x.ord=q?(p.ord+q.ord)/2:p.ord+(u?-1:1);x.updated=now;wSave()}
+  if(a==="w-done"){if(wPerm(x.sec)){toast("日常業務は、完了にせず残します");return}S.tOpen=null;tdDone(x)}
+  if(a==="w-imp")tdEdit(x,{pri:x.pri===4?1:4},true);
+  if(a==="w-del"){S.tOpen=null;tdDel(x)}
+  if(a==="w-save"){const tx=$("te-text").value.trim();if(!tx){toast("TODOを入れてください");return}S.tOpen=null;const nn={text:tx,note:$("te-note").value.trim(),sec:$("te-sec").value};if(!x.rec)nn.due=$("te-due").value;if((tdSecOK(x.sec)?x.sec:"")===nn.sec)delete nn.sec;tdEdit(x,nn)}
   renderWork();
 }
 
@@ -1014,15 +1087,17 @@ function renderMode(){
   if(m==="check"){$("main").hidden=false;$("settings").hidden=!!S.edit}
   $("calview").hidden=m!=="cal";$("todoview").hidden=m!=="todo";$("shopview").hidden=m!=="shop";
   $("tabs").hidden=m==="todo"||m==="shop";$("progrow").hidden=m!=="check";
-  const bc=$("b-cal"),bt=$("b-todo");
-  bc.textContent=m==="cal"?"✓ チェックに戻る":"📅";bc.classList.toggle("back",m==="cal");bc.classList.toggle("small",m!=="cal");bc.setAttribute("aria-label",m==="cal"?"チェックに戻る":"カレンダー");
-  bt.textContent=m==="todo"?"✓ チェックに戻る":m==="cal"||m==="shop"?"📝":"📝 TODO";bt.classList.toggle("back",m==="todo");bt.classList.toggle("small",m==="cal"||m==="shop");
-  const bs=$("b-shop");bs.textContent=m==="shop"?"✓ チェックに戻る":"🛒";bs.classList.toggle("back",m==="shop");bs.classList.toggle("small",m!=="shop");
+  // 下のボタン：主役の画面（最初に出す方）には、ほかの画面から1回で戻れる
+  const ht=HOME()==="todo",back=ht?"📝 TODOに戻る":"✓ チェックに戻る",bl=ht?"TODOに戻る":"チェックに戻る",sub=ht?"check":"todo",bc=$("b-cal"),bs=$("b-shop"),bt=$("b-todo");
+  const put=(b,ic,on,name,big)=>{b.textContent=on?back:ic;b.classList.toggle("back",on);b.classList.toggle("small",!on&&!big);b.setAttribute("aria-label",on?bl:name)};
+  put(bc,"📅",m==="cal","カレンダー");put(bs,"🛒",m==="shop","買い物リスト");
+  const main=m!=="cal"&&m!=="shop";put(bt,main?(ht?"✓ チェック":"📝 TODO"):(ht?"✓":"📝"),m===sub,ht?"チェック":"TODO",main);
+  const hb=$("homebox");if(hb)hb.innerHTML=homeUI();
 }
 function render(){if(S.hold){S.pend=true;return}renderTop();
   if(S.mode==="cal"){renderMode();const ae=document.activeElement;if(!(ae&&ae.id==="c-input")&&!S.tBusy)renderCal();return}
   if(S.mode==="shop"){renderMode();const ae=document.activeElement;if(!(ae&&ae.id==="s-input"))renderShop();return}
-  if(S.mode==="todo"){renderMode();if(!S.tBusy&&document.activeElement&&!/^(te-|g-key)/.test(document.activeElement.id||""))renderTodo();return}
+  if(S.mode==="todo"){renderMode();if(S.tWork&&S.tOpen)return;if(!S.tBusy&&document.activeElement&&!/^(te-|g-key)/.test(document.activeElement.id||""))renderTodo();return}
   renderSide();renderMode();if(S.editing)return;const ae=document.activeElement;if(ae&&ae.classList&&$("main").contains(ae)&&(ae.classList.contains("vin")||(S.edit&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)&&ae.type!=="checkbox")))return;renderMain()}
 
 /* ---------- events ---------- */
@@ -1038,7 +1113,7 @@ function flushV(el){const l=cur();if(!l)return;const id=el.dataset.vitem||(el.da
 document.addEventListener("input",e=>{const el=e.target;if(!el.dataset||!(el.dataset.vitem||el.dataset.vnote))return;const id=el.dataset.vitem||(el.dataset.vnote+"~n");clearTimeout(vT[id]);vT[id]=setTimeout(()=>{flushV(el);renderTop()},700)});
 document.addEventListener("keydown",e=>{const el=e.target,id=el&&el.id;
   // Ctrl+D：TODOの音声入力（チェック画面からはTODOを開いて始める。カレンダーと買い物ではその画面の入力欄）
-  if(e.ctrlKey&&!e.shiftKey&&!e.altKey&&!e.metaKey&&(e.code==="KeyD"||e.key==="d")&&micOK()){e.preventDefault();if(e.repeat)return;
+  if(e.ctrlKey&&!e.altKey&&!e.metaKey&&(e.code==="KeyD"||e.key==="d")&&micOK()){e.preventDefault();if(e.repeat)return;
     if(S.mode==="check"){const b=$("b-todo");if(b)b.click()}startMic();return}
   if((id==="t-input"||id==="c-input"||id==="s-input")&&e.key==="Enter"&&!e.isComposing&&e.keyCode!==229&&matchMedia("(hover:hover) and (pointer:fine)").matches){
     if(e.altKey){e.preventDefault();const p=el.selectionStart,q=el.selectionEnd;el.value=el.value.slice(0,p)+"\n"+el.value.slice(q);el.selectionStart=el.selectionEnd=p+1;return}
@@ -1046,7 +1121,7 @@ document.addEventListener("keydown",e=>{const el=e.target,id=el&&el.id;
     e.preventDefault();if(!el.value.trim())return;id==="s-input"?sendShop(""):id==="c-input"?sendCal():sendTodo();return
   }
   if(e.target.id==="s-input"&&e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();sendShop("");return}if((e.target.id==="t-input"||e.target.id==="c-input")&&e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();e.target.id==="c-input"?sendCal():sendTodo()}});
-document.addEventListener("toggle",e=>{const eo=e.target.dataset&&e.target.dataset.eo;if(eo){e.target.open?S.eOpen.add(eo):S.eOpen.delete(eo);return}const id=e.target.dataset&&e.target.dataset.det;if(!id)return;e.target.open?S.openDet.add(id):S.openDet.delete(id)},true);
+document.addEventListener("toggle",e=>{if(e.target.dataset&&"hm" in e.target.dataset){S.hOpen=e.target.open;return}const eo=e.target.dataset&&e.target.dataset.eo;if(eo){e.target.open?S.eOpen.add(eo):S.eOpen.delete(eo);return}const id=e.target.dataset&&e.target.dataset.det;if(!id)return;e.target.open?S.openDet.add(id):S.openDet.delete(id)},true);
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-act]");if(!b||b.dataset.act==="check")return;
   const a=b.dataset.act,l=cur(),t=todayStr();
@@ -1096,13 +1171,13 @@ document.addEventListener("click",e=>{
     case"bk-save":saveBackup();return;
     case"bk-apply":applyBackup();return;
     case"testnotify":if(N)N.testNotify();return;
-    case"mode-cal":S.mode=S.mode==="cal"?"check":"cal";S.calYM=S.date.slice(0,7);S.editing=null;scrollTo(0,0);break;
-    case"mode-shop":S.mode=S.mode==="shop"?"check":"shop";S.editing=null;scrollTo(0,0);break;
+    case"mode-cal":S.mode=S.mode==="cal"?HOME():"cal";S.calYM=S.date.slice(0,7);S.editing=null;scrollTo(0,0);break;
+    case"mode-shop":S.mode=S.mode==="shop"?HOME():"shop";S.editing=null;scrollTo(0,0);break;
     case"s-send":sendShop(b.dataset.tag||"");return;
     case"s-buy":{const x=D.shop[b.dataset.id];if(!x)return;S.sLast=Object.assign({},x);D.tombs[x.id]=Date.now();delete D.shop[x.id];touchTodos();renderShop();return}
     case"s-undo":{const x=S.sLast;if(!x)return;x.updated=Date.now();delete D.tombs[x.id];D.shop[x.id]=x;S.sLast=null;touchTodos();renderShop();return}
     case"s-tag":{const x=D.shop[b.dataset.id];if(!x)return;const i=SHOPS.indexOf(x.tag);x.tag=SHOPS[(i+1)%SHOPS.length];const ex=Object.values(D.shop).filter(y=>y.tag===x.tag&&y.id!==x.id);x.order=Date.now();x.first=ex.length?Math.min(...ex.map(y=>y.first||y.order||0)):x.order;x.updated=Date.now();touchTodos();renderShop();return}
-    case"mode-todo":S.mode=S.mode==="todo"?"check":"todo";S.editing=null;S.tOpen=null;scrollTo(0,0);break;
+    case"mode-todo":S.mode=HOME()==="todo"?(S.mode==="check"?"todo":"check"):(S.mode==="todo"?"check":"todo");if(S.mode==="check")autoPick(false);else if(S.tWork)tdLater();S.editing=null;S.tOpen=null;scrollTo(0,0);break;
     case"cal-prev":case"cal-next":{const[y,m]=S.calYM.split("-").map(Number),d=new Date(y,m-1+(a==="cal-next"?1:-1),1);S.calYM=d.getFullYear()+"-"+pad(d.getMonth()+1);break}
     case"cal-day":{const ds=b.dataset.date;if((S.calSel||t)===ds&&ds<=t){S.date=ds;S.mode="check";scrollTo(0,0);break}S.calSel=ds;S.cMsg="";renderCal();return}
     case"cal-open":S.date=S.calSel||t;S.mode="check";scrollTo(0,0);break;
@@ -1117,10 +1192,9 @@ document.addEventListener("click",e=>{
       const now=Date.now(),oi=arr[i].order,oj=arr[j].order;arr[i].order=oj;arr[j].order=oi;if(oi===oj){arr[i].order=j;arr[j].order=i}arr[i].updated=now;arr[j].updated=now;touchTodos();renderTodo();return}
     case"t-send":sendTodo();return;
     case"t-mic":startMic();return;
-    case"t-undo":{const i=+b.dataset.i||0,hx=S.tHist[i];if(!hx)return;const prev=JSON.parse(hx.before),now=Date.now();
-      for(const id in D.todos)if(!prev[id]){D.tombs[id]=now;delete D.todos[id]}
-      for(const id in prev){D.todos[id]=Object.assign({},prev[id],{updated:now});delete D.tombs[id];if(D.tdone[id])D.tdone[id]={text:D.tdone[id].text,date:"",updated:now}}
-      S.tHist=S.tHist.slice(i+1);LS.set("dc.thist",S.tHist);S.tMsg="戻しました："+hx.label.split("\n")[0]+(hx.label.includes("\n")?" ほか":"");touchTodos();renderTodo();return}
+    case"t-undo":{const hx=S.tHist[+b.dataset.i||0];if(!hx)return;undoHist(+b.dataset.i||0);S.tMsg="";touchTodos();toast(hx.un?"やり直しました":"この変更だけを戻しました");renderTodo();return}
+    case"t-pin":{pomoTake(b.dataset.id);return}
+    case"home":LS.set("dc.home",b.dataset.v);S.mode=b.dataset.v;scrollTo(0,0);toast(b.dataset.v==="todo"?"次から、TODOを最初に出します":"次から、チェックを最初に出します");break;
     case"t-imp":{const x=D.todos[b.dataset.id];if(!x)return;x.imp=!x.imp;if(!x.imp)delete x.imp;x.updated=Date.now();touchTodos();renderTodo();return}
     case"g-save":{const v=$("g-key").value.replace(/\s+/g,"");if(!v){toast("キーを入力してください");return}
       toast("キーを確認中…");fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",{headers:{"x-goog-api-key":v}}).then(r=>r.json().then(j=>[r.status,j]).catch(()=>[r.status,{}])).then(([st,j])=>{
@@ -1243,13 +1317,20 @@ liveDrag({root:$("main"),row:"li.item[data-id]",list:"ul.items[data-sec]",grip:"
 liveDrag({root:$("main"),row:".esec",list:"#secs",grip:".sg",hold:holdE,begin:()=>$("secs").classList.add("secdrag"),end:r=>{$("secs").classList.remove("secdrag");r.scrollIntoView({block:"nearest"})},drop:d=>{S.hold=false;const l=cur();snapE(l);l.sections=[...document.querySelectorAll("#secs>.esec")].map(x=>l.sections.find(s=>s.id===x.dataset.id)).filter(Boolean);touchList(l);renderMain()}});
 // TODO：つかんだ所へ番号ごと移す。番号は上から振り直す
 liveDrag({root:$("todoview"),row:"tr.trow[data-act=t-open]",list:"tbody",grip:".grip",any:true,hold:holdE,drop:d=>{S.hold=false;const ids=[...d.to.querySelectorAll("tr.trow")].map(x=>x.dataset.id),os=ids.map(i=>D.todos[i]&&D.todos[i].order||0).sort((a,b)=>a-b),now=Date.now();pushHist("並べ替え："+(D.todos[d.row.dataset.id]||{}).text,JSON.stringify(D.todos));for(let i=1;i<os.length;i++)if(os[i]<=os[i-1])os[i]=os[i-1]+1;ids.forEach((id,i)=>{const x=D.todos[id];if(x&&x.order!==os[i]){x.order=os[i];x.updated=now}});touchTodos();renderTodo()}});
+// 仕事：セクションをまたいで動かせる。並び順もTodoistへ送る
+liveDrag({root:$("todoview"),row:"tr.trow[data-act=w-open]",list:"tbody.wl",grip:".grip",any:true,hold:holdE,drop:d=>{S.hold=false;tdMove(d.row.dataset.id,d.to.dataset.sec,[...d.to.querySelectorAll("tr.trow")].map(x=>x.dataset.id));renderWork()}});
 // 買い物：別のお店へ動かすと、お店も変わる
 liveDrag({root:$("shopview"),row:"li[data-id]",list:"ul.slist",grip:".grip",any:true,hold:holdE,drop:d=>{S.hold=false;const now=Date.now(),ids=[...d.to.children].map(x=>x.dataset.id),x0=D.shop[ids.find(i=>i!==d.row.dataset.id)],x=D.shop[d.row.dataset.id];if(!x)return;x.tag=d.to.dataset.tag;if(x0)x.first=x0.first||x0.order;ids.forEach((id,i)=>{D.shop[id].order=now+i;D.shop[id].updated=now});if(x0){const f=Math.min(...ids.map(i=>D.shop[i].first||now));ids.forEach(i=>D.shop[i].first=f)}touchTodos();renderShop()}});
 // その場で文字を直す（PC）：クリックで編集、Enterか外を押すと保存、Escで取り消し
 function inEdit(sp,save){if(sp.isContentEditable)return;const v0=sp.textContent;S.hold=true;sp.contentEditable="plaintext-only";sp.classList.add("iedit");sp.focus();const r=document.createRange();r.selectNodeContents(sp);r.collapse(false);const q=getSelection();q.removeAllRanges();q.addRange(r);let done=false;
   const fin=ok=>{if(done)return;done=true;const v=sp.textContent.replace(/\s+/g," ").trim();sp.contentEditable="false";sp.classList.remove("iedit");S.hold=false;if(ok&&v&&v!==v0)save(v);else sp.textContent=v0;if(S.pend){S.pend=false;render()}};
   sp.onkeydown=e=>{e.stopPropagation();if(e.isComposing||e.keyCode===229)return;if(e.key==="Enter"){e.preventDefault();fin(true)}if(e.key==="Escape"){e.preventDefault();fin(false)}};sp.onblur=()=>fin(true)}
-document.addEventListener("click",e=>{if(!PCUI()||!e.target.closest)return;const sp=e.target.closest(".ttx,.slist .stx"),tr=e.target.closest("tr.trow[data-act=t-open]"),due=tr&&e.target.closest("td.due");
+document.addEventListener("click",e=>{if(!PCUI()||!e.target.closest||e.target.closest("button,input"))return;const sp=e.target.closest(".ttx,.slist .stx"),wr=e.target.closest("tr.trow[data-act=w-open]"),tr=e.target.closest("tr.trow[data-act=t-open]"),due=tr&&e.target.closest("td.due");
+  if(wr){const x=tdT(wr.dataset.id);if(!x)return;const wd2=e.target.closest("td.due");
+    if(sp){e.stopImmediatePropagation();e.preventDefault();inEdit(sp,v=>{tdEdit(x,{text:v});renderWork()});return}
+    if(wd2&&!wd2.querySelector("input")&&!x.rec){e.stopImmediatePropagation();S.hold=true;wd2.innerHTML='<input type="date" class="in" style="padding:3px;width:9.5em">';const i=wd2.firstChild;i.value=x.due||"";i.focus();try{i.showPicker()}catch(_){}
+      let done=false;const fin=()=>{if(done)return;done=true;S.hold=false;S.pend=false;if((i.value||"")!==(x.due||""))tdEdit(x,{due:i.value||""});renderWork()};i.onchange=fin;i.onblur=fin;i.onclick=v=>v.stopPropagation();i.onkeydown=k=>{if(k.key==="Escape"||k.key==="Enter")fin()}}
+    return}
   if(sp&&(tr||sp.matches(".stx"))){e.stopImmediatePropagation();e.preventDefault();if(tr)inEdit(sp,v=>{const x=D.todos[tr.dataset.id];if(!x)return;pushHist("変更："+x.text+" → "+v,JSON.stringify(D.todos));x.text=v;x.updated=Date.now();touchTodos();renderTodo()});else inEdit(sp,v=>{const x=D.shop[sp.closest("li").dataset.id];if(!x)return;x.text=v;x.updated=Date.now();touchTodos();renderShop()});return}
   if(due&&!due.querySelector("input")){e.stopImmediatePropagation();const x=D.todos[tr.dataset.id];if(!x)return;S.hold=true;due.innerHTML='<input type="date" class="in" style="padding:3px;width:9.5em">';const i=due.firstChild;i.value=x.due||"";i.focus();try{i.showPicker()}catch(_){}
     let done=false;const fin=()=>{if(done)return;done=true;S.hold=false;S.pend=false;if((i.value||"")!==(x.due||"")){pushHist("期限の変更："+x.text,JSON.stringify(D.todos));x.due=i.value||"";x.updated=Date.now();touchTodos()}renderTodo()};i.onchange=fin;i.onblur=fin;i.onclick=v=>v.stopPropagation();i.onkeydown=k=>{if(k.key==="Escape"||k.key==="Enter")fin()}}
@@ -1315,7 +1396,7 @@ function rollover(){const t=todayStr();let ch=false;if(t!==lastToday){if(S.date=
 setInterval(rollover,60000);
 let hiddenAt=0;
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"){hiddenAt=Date.now();return}
-  if(Date.now()-hiddenAt>10*60000&&!S.editing&&autoPick(true)){S.mode="check";render()}rollover();sync()});
+  if(Date.now()-hiddenAt>10*60000&&!S.editing&&autoPick(true)&&HOME()==="check"){S.mode="check";render()}if(HOME()==="todo"&&Date.now()-hiddenAt>10*60000&&!S.editing&&!S.edit&&S.mode!=="todo"){S.mode="todo";render()}rollover();sync()});
 window.addEventListener("online",()=>sync());
 window.addEventListener("storage",e=>{if(e.key==="dc.data"&&e.newValue){try{D=JSON.parse(e.newValue);render()}catch(_){}}});
 $("ghToken").value=gh.token?"（設定済み）":"";
@@ -1324,7 +1405,7 @@ $("ver").textContent="v"+VER+(N?"（アプリ版）":"");
 $("nativebox").hidden=!N;
 if(gh.token){setSync("同期待ち");setTimeout(sync,300)}
 if(!gh.token)migrate27();
-autoPick(true);render();pushNative();
+autoPick(true);S.mode=HOME();render();pushNative();if(S.mode==="todo"&&S.tWork)tdLater();
 if("serviceWorker" in navigator&&location.protocol==="https:"){window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))}
 window.__dcTest={get D(){return D},sync,mergeData,setCheck,S};
 })();
